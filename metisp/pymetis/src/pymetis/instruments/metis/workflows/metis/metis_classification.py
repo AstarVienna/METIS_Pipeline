@@ -225,7 +225,7 @@ ifu_wcu_off_raw_class = classification_rule("IFU_WCU_OFF_RAW",
                                         {"instrume": "METIS",
                                          "dpr.catg": "CALIB",
                                          "dpr.tech": "IFU",
-                                         "dpr.type": "DARK,WCUOFF",
+                                         "dpr.type": "DARK,WCU_OFF",
                                          })
 
 ifu_rsrf_class = classification_rule("RSRF_IFU",
