@@ -18,6 +18,11 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 """
 import copy
 
+import cpl
+from cpl.core import Msg
+
+import numpy as np
+
 from pymetis.engine.core.parameter import ParameterList, ParameterEnum
 from pymetis.engine.core.functions.dummy import create_dummy_table, create_dummy_header
 from pymetis.engine.dataitems import DataItem, Hdu, PipelineProductSet
@@ -25,13 +30,26 @@ from pymetis.engine.qc import QcParameterSet, QcParameter
 from pymetis.engine.recipes import Recipe
 from pymetis.engine.inputs import SinglePipelineInput
 
-from pymetis.instruments.metis.inputs import RawInput, LaserTableInput
+from pymetis.drl.combine import combine_images
+from pymetis.drl.trace import traces_from_table
+from pymetis.drl.wavecal import (SliceSolution, build_wavelength_map, linear_solution,
+                                 solutions_to_table, solve_slice)
+
+
+from pymetis.instruments.metis.description import Metis
+from pymetis.instruments.metis.inputs import RawInput, LaserTableInput, MasterDarkInput
 from pymetis.instruments.metis.inputs.common import (WcuOffInput, OptionalInputMixin, PersistenceMapInput,
                                                      GainMapInput, LinearityInput, BadPixMapInput)
 from pymetis.instruments.metis.mixins import BandLmMixin, Detector2rgMixin
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab import DarkImageProcessor
 from pymetis.instruments.metis import dataitems
+
+# Fallback wavelength coverage in microns.
+# I have got these by following the rectification scopesim tutorial, and 
+# getting the first and last element in the "lam" array 
+FALLBACK_WAVELENGTH_START = 2.9
+FALLBACK_WAVELENGTH_END = 4.1997651
 
 
 class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, MetisRecipeImpl):
@@ -42,20 +60,17 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
         class PersistenceMapInput(OptionalInputMixin, PersistenceMapInput):
             pass
 
-        class MasterRsrfInput(SinglePipelineInput):
-            Item = dataitems.MasterLssRsrf
-
         class LssTraceInput(SinglePipelineInput):
             Item = dataitems.LssTrace
 
         raw: RawInput
-        persistence_map: PersistenceMapInput
-        gain_map: GainMapInput
-        linearity: LinearityInput
-        bad_pix_map: BadPixMapInput
-        master_rsrf: MasterRsrfInput
-        lss_trace: LssTraceInput
         wcu_off: WcuOffInput
+        bad_pix_map: BadPixMapInput
+        linearity: LinearityInput
+        gain_map: GainMapInput
+        persistence_map: PersistenceMapInput
+        master_dark: MasterDarkInput
+        lss_trace: LssTraceInput
         laser_table: LaserTableInput
 
     class ProductSet(PipelineProductSet):
@@ -103,40 +118,298 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
             _description_template = "Flux level of the interorder background"
             _comment = None
 
-#   Method for processing
-    def process(self) -> set[DataItem]:
-        """Create a dummy file (should do something more fancy in the future)"""
-        _raws = self.inputset.raw.load_data('DET1.DATA')
-        _master_lss_rsrf = self.inputset.master_rsrf.load_data('DET1.DATA')
+    def _laser_wavelengths(self) -> list[float]:
+        """
+        Wavelengths of the WCU laser lines expected in the frame, in microns.
 
-        primary_header = self.inputset.master_rsrf.item.primary_header
-        table = create_dummy_table()
+        The DRLD states that "the wavelength of each line is known from the settings of
+        the QCL", but specifies no input carrying them, so the header is consulted first
+        and the recipe parameter serves as the fallback. Simulated data currently
+        provides only `ESO SEQ WCU LASER<n> NAME` with no wavelength, so in practice the
+        parameter is what is used.
+        """
+        header = self._raw_header()
 
-        lm_lss_curve_header = create_dummy_header()
-        lm_lss_dist_sol_hdr = create_dummy_header()
-        lm_lss_wave_guess_hdr = create_dummy_header()
+        from_header = []
+        for laser in range(1, 5):
+            for keyword in (f"ESO SEQ WCU LASER{laser} WLEN",
+                            f"ESO INS WCU LASER{laser} WLEN"):
+                if keyword in header:
+                    value = float(header[keyword].value)
+                    if value > 0:
+                        from_header.append(value)
+                    break
 
-        # FixMe: compute the real QC values; None marks a parameter that is not available yet
-        primary_header.append(self.collect_qc_parameters(
+        if from_header:
+            Msg.info(self.__class__.__qualname__,
+                     f"Laser wavelengths from header: {sorted(from_header)} um")
+            return sorted(from_header)
+
+        parameter = self.parameters[f"{self.name}.lines.wavelengths"].value
+        wavelengths = sorted(float(part) for part in str(parameter).split(',')
+                             if part.strip())
+
+        Msg.info(self.__class__.__qualname__,
+                 "No laser wavelength keywords in the header; using the "
+                 f"{self.name}.lines.wavelengths parameter: {wavelengths} um")
+        return wavelengths
+
+
+    def _solve_parameters(self) -> dict:
+        """Collect the line-fitting parameters from the recipe parameter list."""
+        name = self.name
+        return {
+            'degree': (int(self.parameters[f"{name}.solution.degree_dispersion"].value),
+                       int(self.parameters[f"{name}.solution.degree_spatial"].value)),
+            'n_offsets': int(self.parameters[f"{name}.solution.offsets"].value),
+            'match_tolerance':
+                float(self.parameters[f"{name}.lines.match_tolerance"].value),
+            'smoothing': float(self.parameters[f"{name}.lines.smoothing"].value),
+            'min_snr': float(self.parameters[f"{name}.lines.min_snr"].value),
+        }
+
+    def _approximate_solution(self,
+                             detector: Metis.DetectorNumber,
+                             ncol: int) -> np.ndarray:
+        """
+        Approximate linear dispersion, used to identify lines and as the fallback.
+
+        Derived from the grating setting when the header provides it, otherwise from the
+        per-detector coverage the skeleton implementation hardcoded.
+        """
+        # TODO: Consider a wavelengh guess table input / model by default instead of relying on a parameter?
+        width = float(self.parameters[f"{self.name}.dispersion.width"].value)
+
+        header = self._raw_header()
+        if 'ESO INS WLEN CEN' in header:
+            centre = float(header['ESO INS WLEN CEN'].value)
+            # fixme: determine det location from the header, not the hardcoded order
+            if detector in [1,3]:
+                centre -= 0.5 * width
+            else:
+                centre += 0.5 * width
+            Msg.info(self.__class__.__qualname__,
+                        f"DET{detector}: Approximate linear dispersion from grating setting: "
+                        f"{centre - width / 2:.4f} to {centre + width / 2:.4f} um")
+            
+            return linear_solution(centre - width / 2, centre + width / 2, ncol)
+
+        return linear_solution(FALLBACK_WAVELENGTH_START,
+                               FALLBACK_WAVELENGTH_END,
+                               ncol)
+
+    
+    @staticmethod
+    def _wavelength_hdu(wavelength_map: np.ndarray, det: str) -> Hdu:
+        """
+        Wrap a wavelength map as a product extension.
+
+        The map is in microns and is exactly zero outside the slices. Both are part of
+        the product contract: `metis_ifu_rsrf` reads these values as microns and treats
+        zero as "no wavelength here".
+        """
+        return Hdu(create_dummy_header(EXTNAME=det),
+                   cpl.core.Image(wavelength_map),
+                   name=det)
+
+
+    def _slice_heights(self, traces: list, nrow: int) -> list[float]:
+        """
+        Cross-dispersion extent to extract for each slice, in pixels.
+
+        Prefers the extent measured on the distortion frame and stored in the table.
+        Only when a table predates those columns does this fall back on the spacing of
+        neighbouring slices scaled by `slices.fill_factor` -- that spacing includes the
+        unilluminated gap between slices, and painting a wavelength into the gaps would
+        make `metis_ifu_rsrf` treat those pixels as valid data.
+
+        The measured extent is the width at half maximum, so the slice carries signal a
+        little beyond it. `slices.broadening` widens the extracted band to cover those
+        wings, because a pixel left without a wavelength is a pixel `metis_ifu_rsrf`
+        cannot use. The broadened band is capped at the distance to the nearest
+        neighbour, which is the point at which it would start describing the wrong slice.
+
+        Returns
+        -------
+        list[float]
+            One height per trace, in the order given.
+        """
+        measured = [t for t in traces if t.has_edges]
+        broadening = float(self.parameters[f"{self.name}.slices.broadening"].value)
+        spacings = self._slice_spacings(traces, nrow)
+
+        def broadened(trace, spacing: float) -> float:
+            """Measured extent, widened to catch the wings but not the neighbour."""
+            mid = 0.5 * (trace.column_range[0] + trace.column_range[1])
+            extent = float(trace.height_at_x(mid)) * (1.0 + broadening)
+            return min(extent, spacing)
+
+        if len(measured) == len(traces):
+            heights = [broadened(t, s) for t, s in zip(traces, spacings)]
+            Msg.info(self.__class__.__qualname__,
+                     f"Using the measured slice extent from the distortion table for all "
+                     f"{len(traces)} slices, broadened by {broadening:.0%} to "
+                     f"a median of {float(np.median(heights)):.1f} px")
+            return heights
+
+        # TODO: This fallback can likely be dropped in future - slit extent is always measured
+        fill_factor = float(self.parameters[f"{self.name}.slices.fill_factor"].value)
+        if measured:
+            Msg.warning(self.__class__.__qualname__,
+                        f"Only {len(measured)} of {len(traces)} slices carry a measured "
+                        f"extent; falling back to the slice spacing scaled by "
+                        f"fill_factor={fill_factor} for the rest")
+        else:
+            Msg.info(self.__class__.__qualname__,
+                     f"The distortion table carries no measured slice extent, so the "
+                     f"spacing scaled by fill_factor={fill_factor} is used instead")
+
+        heights = []
+        for t, spacing in zip(traces, spacings):
+            if t.has_edges:
+                heights.append(broadened(t, spacing))
+            else:
+                # fill_factor already shrinks the spacing deliberately, so broadening it
+                # again would just undo that
+                heights.append(fill_factor * (t.height if t.height else nrow / len(traces)))
+
+        return heights
+
+
+    # TODO - change to LSS version
+    def _collect_qc(self, output: list[dict]) -> cpl.core.PropertyList:
+        """
+        Summarise the line measurements into quality control parameters.
+
+        `NLINES` counts identified lines across every slice and detector. `RMS` pools the
+        per-slice fit residuals, converted to Angstrom as the DRLD declares. `PEAK CNTS`
+        and `LINE WIDTH` are the median amplitude and median fitted width of the
+        measured lines.
+
+        A parameter with nothing behind it is omitted from the header rather than filled
+        with a placeholder, so `RMS` is absent whenever every slice fell back to the
+        approximate model.
+        """
+        solutions: list[SliceSolution] = [s for out in output for s in out['solutions']]
+        identified = [line for out in output for line in out['lines']
+                      if line.wavelength is not None]
+
+        n_lines = sum(s.n_identified for s in solutions)
+
+        residuals = [s.rms for s in solutions if s.rms is not None]
+        rms = (float(np.sqrt(np.mean(np.square(residuals)))) * MICRON_IN_ANGSTROM
+               if residuals else None)
+
+        peak_counts = float(np.median([line.height for line in identified])) \
+            if identified else None
+        line_width = float(np.median([line.fwhm for line in identified])) \
+            if identified else None
+
+        Msg.info(self.__class__.__qualname__, f"QC IFU WAVECAL NLINES = {n_lines}")
+        Msg.info(self.__class__.__qualname__, f"QC IFU WAVECAL RMS = {rms}")
+        Msg.info(self.__class__.__qualname__, f"QC IFU WAVECAL PEAK CNTS = {peak_counts}")
+        Msg.info(self.__class__.__qualname__, f"QC IFU WAVECAL LINE WIDTH = {line_width}")
+
+        if rms is None:
+            Msg.warning(self.__class__.__qualname__,
+                        "No wavelength solution was fitted from measured lines, so the "
+                        "wavelength maps rest on the approximate dispersion model and "
+                        "QC RMS is not reported")
+
+        # A value of None means "not determined"; such a parameter is reported but not written.
+        return self.collect_qc_parameters(
             self.Qc.CoeffN(None),
             self.Qc.InterorderLevel(None),
             self.Qc.LineFwhmAvg(None),
             self.Qc.NLines(None),
             self.Qc.PolyDeg(None),
-        ))
+        )
+    
+
+#   Method for processing
+    def process(self) -> set[DataItem]:
+        """Create a dummy file (should do something more fancy in the future)"""
+        method = self.parameters[f"{self.name}.stacking.method"].value
+        wavelengths = self._laser_wavelengths()
+        solve_parameters = self._solve_parameters()
+
+        # TODO - hard coded in detector number
+        det = 1
+
+        raw_images = self.inputset.raw.use().load_data(extension=rf'DET{det}.DATA')
+        combined_image = combine_images(raw_images, method)
+        image = combined_image.as_array()
+        nrow, ncol = image.shape
+        
+        # The distortion table gives the slice mid-lines and their
+        # illuminated extent.
+        distortion_table = self.inputset.distortion_table.load_data(extension=det)
+        traces = traces_from_table(distortion_table)
+
+        if not traces:
+            Msg.warning(self.__class__.__qualname__,
+                        f"{det}: the trace table holds no traces, so no "
+                        f"wavelength solution can be determined.")
+            return {'HDU': self._wavelength_hdu(np.zeros((nrow, ncol)), det),
+                    'solutions': [], 'lines': []}
+
+        approximate = self._approximate_solution(det, ncol)
+
+        heights = self._slice_heights(traces, nrow)
+
+        solutions = [
+            solve_slice(image, trace,
+                        wavelengths=wavelengths,
+                        height=height,
+                        approximate=approximate,
+                        **solve_parameters)
+            for trace, height in zip(traces, heights)
+        ]
+
+        fitted = sum(1 for s in solutions if not s.fallback)
+        if fitted == 0:
+            Msg.warning(self.__class__.__qualname__,
+                        f"{det}: no slice yielded a wavelength solution from measured "
+                        f"lines; falling back to the approximate linear dispersion for "
+                        f"all {len(solutions)} slices")
+        else:
+            Msg.info(self.__class__.__qualname__,
+                     f"{det}: fitted {fitted} of {len(solutions)} slices from "
+                     f"measured lines")
+
+        wavelength_map = build_wavelength_map((nrow, ncol), solutions, heights)
+
+        output = {
+            'HDU': self._wavelength_hdu(wavelength_map, det),
+            'TABLE': Hdu(create_dummy_header(EXTNAME=det),
+                         solutions_to_table(solutions),
+                         name=det),
+            'solutions': solutions,
+            'lines': [line for s in solutions for line in s.lines],
+        }
+        
+        primary_header = cpl.core.PropertyList()
+        primary_header.append(self._collect_qc(output))
+
+        table = create_dummy_table()
+
+        lm_lss_curve_header = create_dummy_header()
+        lm_lss_dist_sol_hdr = create_dummy_header()        
 
         return {
+            # TODO - no apparent IFU equivalent
             self.ProductSet.LssCurve(
                 copy.deepcopy(primary_header),
                 Hdu(lm_lss_curve_header, table, name='TABLE')
             ),
+            # TODO - no apparent IFU equivalent
             self.ProductSet.LssDistSol(
                 copy.deepcopy(primary_header),
                 Hdu(lm_lss_dist_sol_hdr, table, name='TABLE')
             ),
             self.ProductSet.LssWaveGuess(
                 copy.deepcopy(primary_header),
-                Hdu(lm_lss_wave_guess_hdr, table, name='TABLE')
+                Hdu(primary_header, output['TABLE'], name='TABLE')
             ),
         }
 
