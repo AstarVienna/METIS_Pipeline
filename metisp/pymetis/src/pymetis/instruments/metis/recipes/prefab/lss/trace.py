@@ -16,7 +16,7 @@ You should have received a copy of the GNU General Public License
 along with this program; if not, write to the Free Software
 Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 """
-
+import re
 from typing import Literal
 
 import cpl
@@ -188,8 +188,18 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
         """Create a dummy file (should do something more fancy in the future)"""
         # TODO - no WCU grid mask in N band for scopesim
 
-        # TODO - is there a way to not hardcode this? makes me uncomfortable
-        det = 1
+        # Reading detector number from first raw frame
+        # TODO - should I be checking that the number is the same for all of them or is this edps functionality
+        pattern = re.compile(r'DET(\d+)\.DATA')
+
+        raw = self.inputset.raw
+        raw.load_structure()
+
+        dets = [int(m.group(1)) for name in raw.items[0].hdus if (m := pattern.fullmatch(name))]
+        if not dets:
+            raise cpl.core.BadFileFormatError(
+                f"{raw.items[0].filename}: no DET<n>.DATA extension found")
+        det = dets[0]
 
         # Process the flat continuum images to find edges of slit
         flat_raw_images = self.inputset.raw.use().load_data(extension=rf'DET{det}.DATA')
