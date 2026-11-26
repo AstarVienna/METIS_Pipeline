@@ -59,7 +59,7 @@ class MetisLmLssTrace(Recipe):
             context=_name,
             description="Name of the method used to combine the input flat images",
             default="average",
-            alternatives=("add", "average", "median", "sigclip"),
+            alternatives=("average", "median", "sigclip"),
         ),
 
         ParameterEnum(
@@ -67,7 +67,7 @@ class MetisLmLssTrace(Recipe):
             context=_name,
             description="Name of the method used to combine the input pinhole images",
             default="average",
-            alternatives=("add", "average", "median", "sigclip"),
+            alternatives=("average", "sigclip"),
         ),
 
         ParameterValue(
