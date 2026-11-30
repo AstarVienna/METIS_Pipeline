@@ -251,6 +251,12 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
 
     def _measure_slit_model(self, det, trace_parameters, bottom_edge, top_edge):
         """
+        Combines raw images of pinhole grids, each shifted so that traces can be detected across the entire slit.
+        Runs trace finder on combined image, returning a polynomial description y = f(x) of each pinhole.
+        Using measured slit edges, it finds the position of each pinhole in slit coordinates (s), where 0 < s < 1.
+        A slit model, y = f(x,s) is then fit, to account for a changing trace shape across the cross-dispersion direction of the slit.
+        Pinhole traces are not used in the slit model if they are poorly fit by the 1D polynomial.
+
         """
         degree = trace_parameters['degree']
 
