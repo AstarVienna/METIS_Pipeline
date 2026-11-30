@@ -220,6 +220,24 @@ class MetisLmLssTrace(Recipe):
             description="Number of pixels to ignore at each detector edge",
             default=6,
         ),
+
+        ParameterRange(
+            name=f"{_name}.slit.degree",
+            context=_name,
+            description="Polynomial degree of the trace coefficients as a function of the "
+                        "slit position (the y = f(x, s) slit model)",
+            default=2,
+            min=0,
+            max=4,
+        ),
+
+        ParameterValue(
+            name=f"{_name}.slit.kappa",
+            context=_name,
+            description="Kappa-sigma threshold for rejecting point-source traces that deviate "
+                        "from the slit model",
+            default=3.0,
+        ),
     ])
     # Only dummy values for the time being!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
