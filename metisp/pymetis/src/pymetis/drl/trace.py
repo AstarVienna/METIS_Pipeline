@@ -825,7 +825,8 @@ def measure_trace_edges(im: np.ndarray,
                         degree: int | Literal['best'] | None = None,
                         n_bands: int = 9,
                         half_window: int = 25,
-                        min_bands: int = 3) -> None:
+                        min_bands: int = 3,
+                        require_both: bool = True) -> None:
     """
     Measure the illuminated extent of each trace from the image and fit its edges.
 
@@ -875,7 +876,7 @@ def measure_trace_edges(im: np.ndarray,
         profiles[int(x)] = np.median(image[:, columns], axis=1)
 
     for i, t in enumerate(traces):
-        xs, bottoms, tops = [], [], []
+        x_bottom, bottoms, x_top, tops = [], [], [], []
 
         for x in band_centres:
             if not (t.column_range[0] <= x < t.column_range[1]):
@@ -888,35 +889,48 @@ def measure_trace_edges(im: np.ndarray,
                 continue
 
             edges = _half_maximum_edges(profiles[int(x)], centre,
-                                        _measurement_reach(centres, i, t.height))
+                                        _measurement_reach(centres, i, t.height),
+                                        require_both=require_both)
             if edges is None:
                 continue
 
-            xs.append(float(x))
-            bottoms.append(edges[0])
-            tops.append(edges[1])
+            if edges[0] is not None:
+                x_bottom.append(float(x))
+                bottoms.append(edges[0])
+            if edges[1] is not None:
+                x_top.append(float(x))
+                tops.append(edges[1])
 
         deg = t.degree if degree is None else degree
         needed = max(min_bands, (deg + 1) if isinstance(deg, int) else 1)
 
-        if len(xs) < needed:
-            Msg.debug('measure_trace_edges',
-                      f"Trace {t.m}: only {len(xs)} of {len(band_centres)} bands gave a "
-                      f"bounded profile, need {needed}; edges left unmeasured")
-            continue
+        if require_both:
+            if len(x_bottom) < needed:
+                Msg.debug('measure_trace_edges',
+                          f"Trace {t.m}: only {len(x_bottom)} of {len(band_centres)} bands gave a "
+                          f"bounded profile, need {needed}; edges left unmeasured")
+                continue
 
-        x_arr = np.asarray(xs)
-        t.bottom = fit(x_arr, np.asarray(bottoms), deg)
-        t.top = fit(x_arr, np.asarray(tops), deg)
-        # Evaluated at the midpoint of the column range rather than averaged over the
-        # bands, so that a trace read back from the table reports the same height as the
-        # one that was written -- `traces_from_table` has only the polynomials to work
-        # from and derives the height the same way.
-        t.height = float(t.height_at_x(0.5 * (t.column_range[0] + t.column_range[1])))
+            t.bottom = fit(np.asarray(x_bottom), np.asarray(bottoms), deg)
+            t.top = fit(np.asarray(x_top), np.asarray(tops), deg)
+            # Evaluated at the midpoint of the column range rather than averaged over the
+            # bands, so that a trace read back from the table reports the same height as the
+            # one that was written -- `traces_from_table` has only the polynomials to work
+            # from and derives the height the same way.
+            t.height = float(t.height_at_x(0.5 * (t.column_range[0] + t.column_range[1])))
+        else:
+            # Each side on its own: a step edge has a crossing on one side only
+            if len(x_bottom) >= needed:
+                t.bottom = fit(np.asarray(x_bottom), np.asarray(bottoms), deg)
+            if len(x_top) >= needed:
+                t.top = fit(np.asarray(x_top), np.asarray(tops), deg)
 
     measured = sum(1 for t in traces if t.has_edges)
+    one_sided = sum(1 for t in traces if (t.bottom is None) != (t.top is None))
     Msg.info('measure_trace_edges',
-             f"Measured edges for {measured} of {len(traces)} traces")
+             f"Measured edges for {measured} of {len(traces)} traces"
+             + (f", one edge only for {one_sided}" if one_sided else ""))
+
 
 
 def _measurement_reach(centres: list[float], index: int, height: float | None) -> int:
@@ -939,7 +953,8 @@ def _measurement_reach(centres: list[float], index: int, height: float | None) -
 
 def _half_maximum_edges(profile: np.ndarray,
                         centre: float,
-                        reach: int) -> tuple[float, float] | None:
+                        reach: int,
+                        require_both: bool = True) -> tuple[float, float] | None:
     """
     Positions where a feature falls to half its height above the local background.
 
@@ -951,6 +966,10 @@ def _half_maximum_edges(profile: np.ndarray,
         Approximate centre of the feature.
     reach : int
         How far either side of `centre` to search.
+    require_both : bool
+        If True (default), both crossings must be found, otherwise None is returned. If
+        False, a crossing on one side is enough and the missing one is None -- for a step
+        edge, such as a flat-illuminated slit edge, which falls on one side only.
 
     Returns
     -------
@@ -988,10 +1007,13 @@ def _half_maximum_edges(profile: np.ndarray,
         return None
 
     bottom, top = crossing(-1), crossing(+1)
-    if bottom is None or top is None:
+    if bottom is None and top is None:
+        return None
+    if require_both and (bottom is None or top is None):
         return None
 
-    return float(bottom), float(top)
+    return (None if bottom is None else float(bottom),
+            None if top is None else float(top))
 
 
 def _half_maximum_width(profile: np.ndarray,
@@ -1296,3 +1318,39 @@ def trace(im: np.ndarray,
 
     Msg.info('trace', f"Detected {len(traces)} traces")
     return traces
+
+
+def slit_positions_from_edge_traces(sources: list[Trace],
+                                    bottom_edge: Trace, top_edge: Trace,
+                                    nsamp: int = 200) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Slit position s of each point-source trace, relative to two traces that follow the
+    slit edges (s = 0 along `bottom_edge`, s = 1 along `top_edge`).
+
+    s is evaluated over the columns the source and both edges share, and the median is
+    taken. A source keeps a fixed slit position, so the spread of s along x measures how
+    well the edges and the source agree in shape.
+
+    Returns
+    -------
+    (s, spread) : median slit position and the peak-to-peak variation of s along x,
+                  one value per source.
+    """
+    s_values, spreads = [], []
+    for t in sources:
+        start = max(t.column_range[0], bottom_edge.column_range[0], top_edge.column_range[0])
+        end = min(t.column_range[1], bottom_edge.column_range[1], top_edge.column_range[1])
+        if end - start < 2:
+            raise ValueError(f"Trace {t.m} does not overlap the slit edges in x")
+
+        x = np.linspace(start, end - 1, nsamp)
+        bottom, top = bottom_edge.y_at_x(x), top_edge.y_at_x(x)
+        if np.any(top <= bottom):
+            raise ValueError("Slit edges cross or touch inside the common column range")
+
+        s = (t.y_at_x(x) - bottom) / (top - bottom)
+        s_values.append(float(np.median(s)))
+        spreads.append(float(np.ptp(s)))
+
+    return np.array(s_values), np.array(spreads)
+
