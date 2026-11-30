@@ -19,12 +19,17 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import re
 from typing import Literal
 
+import numpy as np
+
 import cpl
 from cpl.core import Msg
 
 from pymetis.drl.combine import combine_images
 from pymetis.drl.trace import (measure_trace_edges, trace, traces_to_table,
-                               collect_trace_parameters)
+                               collect_trace_parameters,
+                               slit_positions_from_edge_traces)
+from pymetis.drl.trace_model import Trace
+from pymetis.drl.slit_model import fit_slit_model, slit_model_to_table
 
 
 from pymetis.engine.dataitems import DataItem, Hdu, PipelineProductSet
@@ -32,7 +37,8 @@ from pymetis.engine.inputs import SinglePipelineInput
 from pymetis.engine.qc import QcParameterSet
 from pymetis.engine.core.functions.dummy import create_dummy_header, create_dummy_table
 
-from pymetis.instruments.metis.dataitems.lss.trace import LssTrace, LssTraceFlatImage, LssTracePinhImage
+from pymetis.instruments.metis.dataitems.lss.trace import (LssTrace, LssTraceFlatImage, LssTracePinhImage,
+                                                           LssTracePinhTable)
 from pymetis.instruments.metis.inputs import (RawInput, PersistenceMapInput, OptionalInputMixin,
                                               GainMapInput, LinearityInput, BadPixMapInput, MasterDarkInput)
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
@@ -82,6 +88,7 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
         TraceTable = LssTrace
         FlatImage = LssTraceFlatImage
         PinhImage = LssTracePinhImage
+        PinhTable = LssTracePinhTable
 
 
     class Qc(QcParameterSet):
@@ -149,17 +156,16 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
         #self.collect_qc_parameters(self.Qc.InterorderLevel(trace_parameters))
         return out
 
-    def _process_raw_frames(self, raw_images, stacking_method):
-
+    def _process_raw_frames(self, raw_images, stacking_method, trace_parameters):
+        """
+        Combine raw frames and run initial trace finding algorithm on combined image.
+        """
         sigclip_kwargs = self._collect_sigclip_params() if stacking_method == "sigclip" else {}
         combined_image = combine_images(raw_images, stacking_method, **sigclip_kwargs)
 
         trace_image = combined_image.as_array()
-        # TODO - is this the correct approach?
+        # Rotating the image to detect traces along correct axis
         trace_image = trace_image.T
-
-        trace_parameters = collect_trace_parameters(self.name, self.parameters)
-
         # CPL and HDRL have no order tracing, so the fitting is done in numpy
         traces = trace(trace_image, **trace_parameters)
 
@@ -173,83 +179,159 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
                 f"local background) and {self.name}.trace.min_cluster against the actual "
                 f"signal level and the detector size."
             )
+        return trace_image, traces
 
-        # Measure the illuminated extent of the traces and augment the trace objects
-        # with the edge polynomials.
-        # TODO - it cant measure the edges of the slit lumination
-        measure_trace_edges(trace_image, traces, degree=trace_parameters['degree'])
-
-        table = traces_to_table(traces, trace_parameters['degree'])
-
-        return combined_image, table
-
-
-    def process(self) -> set[DataItem]:
-        """Create a dummy file (should do something more fancy in the future)"""
-        # TODO - no WCU grid mask in N band for scopesim
-
-        # Reading detector number from first raw frame
-        # TODO - should I be checking that the number is the same for all of them or is this edps functionality
+    # TODO - this will be used in lots of places, can probably go somewhere common
+    @staticmethod
+    def _get_det_number(inputset):
+        """
+        Read detector number from the first extension matching DET{i}.DATA from the 
+        first raw frame
+        """
+        # TODO - check that all det numbers are the same?
         pattern = re.compile(r'DET(\d+)\.DATA')
-
-        raw = self.inputset.raw
-        raw.load_structure()
-
-        dets = [int(m.group(1)) for name in raw.items[0].hdus if (m := pattern.fullmatch(name))]
+        inputset.load_structure()
+        dets = [int(m.group(1)) for name in inputset.items[0].hdus if (m := pattern.fullmatch(name))]
         if not dets:
             raise cpl.core.BadFileFormatError(
-                f"{raw.items[0].filename}: no DET<n>.DATA extension found")
-        det = dets[0]
+                f"{inputset.items[0].filename}: no DET<n>.DATA extension found")
+        # TODO - should I be checking that the number is the same for all of them or is this edps functionality
+        return dets[0]
+
+
+    def _measure_slit_edges(self, det, trace_parameters):
+        """
+        Combines raw images of the flat continuum illumination to make a master flat.
+        Uses master flat to run initial pyreduce trace finding algorithm, which is expected
+        to detect two traces along the slit edges. These are centred approx. 5 pixels from the true 
+        edge. These inital edge traces are then input to the measure_trace_edges function,
+        which can detect the actual slit edges.
+
+        Returns three Trace objects. Firslty, the top and bottom edges of the slit, and secondly the
+        slit itself, where the central position is halfway between the measured slit top and bottom.
+        """
+        degree = trace_parameters['degree']
 
         # Process the flat continuum images to find edges of slit
         flat_raw_images = self.inputset.raw.use().load_data(extension=rf'DET{det}.DATA')
         flat_method = self.parameters[f"{self.name}.stacking_flat.method"].value
+        flat_trace_image, flat_traces = self._process_raw_frames(
+            flat_raw_images, 
+            flat_method,
+            trace_parameters)
 
-        flat_combined_image, edges_table = self._process_raw_frames(flat_raw_images, flat_method)
+        if len(flat_traces) != 2:
+            raise cpl.core.IllegalInputError(
+                f"Expected the flat to give two traces (the bottom and top slit edges), "
+                f"found {len(flat_traces)}")
 
-        # Process pinh images to find distortion shape
-        pinhraw_images = self.inputset.pinh_raw.use().load_data(extension=rf'DET{det}.DATA')
-        pinh_method = self.parameters[f"{self.name}.stacking_pinh.method"].value
+        # Slit edges: the outer half-maximum crossing of each flat edge trace
+        bottom_edge, top_edge = sorted(flat_traces, key=lambda t: t.m)   # m counts from the bottom
+        # TODO - verify the nbands=15 thing
+        measure_trace_edges(flat_trace_image, [bottom_edge, top_edge],
+                            degree=degree, n_bands=15, require_both=False)
         
-        pinh_combined_image, pinh_table = self._process_raw_frames(pinhraw_images, pinh_method)
+        if bottom_edge.bottom is None or top_edge.top is None:
+            raise cpl.core.DataNotFoundError("Could not measure the slit edges on the flat")
 
-        # TODO - consider qc params properly
-        #qc_params = self._collect_qc(table, trace_parameters['degree'])
+        start = max(bottom_edge.column_range[0], top_edge.column_range[0])
+        end = min(bottom_edge.column_range[1], top_edge.column_range[1])
+        bottom_edge = Trace(m=bottom_edge.m, pos=bottom_edge.bottom, column_range=(start, end))
+        top_edge = Trace(m=top_edge.m, pos=top_edge.top, column_range=(start, end))
 
-        header_table = create_dummy_header()
-        header_table.append(cpl.core.Property("EXTNAME", cpl.core.Type.STRING, rf'DET{det}'))
-        #header_table.append(qc_params)
+        # The slit as one trace: `bottom`/`top` are its edges (the half-maximum points, as
+        # for every Trace), `pos` the line halfway between them
+        slit = Trace(m=0, pos=0.5 * (bottom_edge.pos + top_edge.pos), column_range=(start, end),
+                     bottom=bottom_edge.pos, top=top_edge.pos)
+        slit.height = float(slit.height_at_x(0.5 * (start + end - 1)))
+        Msg.info(self.__class__.__qualname__, f"Slit height {slit.height:.2f} px at the centre")
 
-        header_image = create_dummy_header()
-        header_image.append(cpl.core.Property("EXTNAME", cpl.core.Type.STRING, rf'DET{det}.DATA'))
+        return bottom_edge, top_edge, slit, flat_trace_image
+        
 
-        output = {
-            'TABLE': Hdu(header_table, edges_table, name=rf'TABLE'),
-            'FLAT_IMAGE': Hdu(header_image, flat_combined_image, name='DET1.DATA'),
-            'PINH_IMAGE': Hdu(header_image, pinh_combined_image, name='DET1.DATA'),
+    def _measure_slit_model(self, det, trace_parameters, bottom_edge, top_edge):
+        """
+        """
+        degree = trace_parameters['degree']
 
-        }
+        # Process the pinhole images to fit y = f(x,s)
+        pinh_raw_images = self.inputset.pinh_raw.use().load_data(extension=rf'DET{det}.DATA')
+        pinh_method = self.parameters[f"{self.name}.stacking_pinh.method"].value
+        pinh_combined_image, pinh_traces = self._process_raw_frames(
+            pinh_raw_images, pinh_method, trace_parameters, measure_edges=True)
+
+        # Slit position of each source: s = 0 on the bottom edge, s = 1 on the top edge
+        s, spread = slit_positions_from_edge_traces(pinh_traces, bottom_edge, top_edge)
+        if np.any((s < 0) | (s > 1)):
+            Msg.warning(self.__class__.__qualname__,
+                        f"Some point sources lie outside the slit edges: s = {np.round(s, 3)}")
+        Msg.info(self.__class__.__qualname__,
+                 f"{len(s)} point sources at s = {np.round(s, 3)}, "
+                 f"variation along x up to {spread.max():.4f}")
+
+        slit_model, residuals = fit_slit_model(
+            pinh_traces, list(s),
+            degree_s=int(self.parameters[f"{self.name}.slit.degree"].value),
+            kappa=float(self.parameters[f"{self.name}.slit.kappa"].value),
+        )
+
+        kept = [k for k in range(len(pinh_traces)) if k not in slit_model.rejected]
+        slit_rms = float(np.sqrt(np.mean(np.asarray(residuals)[kept] ** 2)))
+        if slit_model.rejected:
+            Msg.warning(self.__class__.__qualname__,
+                        f"Rejected point-source traces {slit_model.rejected} from the slit model")
+        Msg.info(self.__class__.__qualname__, f"Slit model rms = {slit_rms:.3f} px")
+
+
+        # Tables: the pinhole traces with their slit position, and the slit itself
+        pinh_table = traces_to_table(pinh_traces, degree)
+        pinh_table.new_column('SLIT_POS', cpl.core.Type.DOUBLE)
+        for row, value in enumerate(s):
+            pinh_table['SLIT_POS', row] = float(value)
+
+        return slit_model, pinh_table, pinh_combined_image
+
+
+    def process(self) -> set[DataItem]:
+        """Create a dummy file (should do something more fancy in the future)"""
+        # Reading detector number from first raw frame
+        raw = self.inputset.raw
+        det = self._get_det_number(raw)
+        trace_parameters = collect_trace_parameters(self.name, self.parameters)
+        
+        bottom_edge, top_edge, slit, flat_image = self._measure_slit_edges(det, trace_parameters)
+        slit_model, pinh_table, pinh_image = self._measure_slit_model(det, trace_parameters, bottom_edge, top_edge)
+    
+        # Products - Trace table
+        primary_header = create_dummy_header()
+
+        degree = trace_parameters['degree']
+        slit_table = traces_to_table([slit], degree)
 
         product_trace_table = self.ProductSet.TraceTable(
-            header_table,
-            output['TABLE'],
+            primary_header,
+            Hdu(create_dummy_header(), slit_table, name='SLIT'),
+            Hdu(create_dummy_header(), slit_model_to_table(slit_model), name='SLIT_MODEL'),
         )
 
-        product_master_flat_img = self.ProductSet.FlatImage(
-            header_image,
-            output['FLAT_IMAGE'],
-        )
-
-        product_master_pinh_img = self.ProductSet.PinhImage(
-            header_image,
-            output['PINH_IMAGE'],
-        )
+        products = {product_trace_table}
 
         # Only returning images if running in DEBUG mode
+        # The stacked images are diagnostics only, saved when running at debug level
         if Msg.get_config()['level'] == Msg.SeverityLevel.DEBUG:
-            return {product_trace_table, product_master_flat_img, product_master_pinh_img}
-        else:
-            return {product_trace_table}
+            header = create_dummy_header()
+            products |= {
+                # TODO make pinh table output
+                self.ProductSet.FlatImage(create_dummy_header(),
+                                          Hdu(header, flat_image, name=rf'DET{det}.DATA')),
+                self.ProductSet.PinhImage(create_dummy_header(),
+                                          Hdu(header, pinh_image, name=rf'DET{det}.DATA')),
+                self.ProductSet.PinhTable(create_dummy_header(),
+                                          Hdu(header, pinh_table, name=rf'PINH_TRACES')),
+
+            }
+        
+        return products
 
 
 
