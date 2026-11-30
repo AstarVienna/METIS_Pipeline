@@ -18,7 +18,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 """
 
 import cpl
-from cpl.core import Image
+from cpl.core import Image, Table
 
 from pymetis.engine.dataitems import TableDataItem, ImageDataItem
 from pymetis.instruments.metis.mixins import BandLmMixin, BandNMixin
@@ -30,11 +30,15 @@ class LssTrace(TableDataItem, abstract=True):
     """
     _name_template = r'{band}_LSS_TRACE'
     _title_template = r"{band} LSS trace"
-    _description_template = "Table with polynomials describing the location of the traces on the detector"
+    _description_template = "Tables, one with polynomials describing the location of the traces on the detector, another with 2D slit model."
     _frame_group = cpl.ui.Frame.FrameGroup.CALIB  # TBC
     _frame_level = cpl.ui.Frame.FrameLevel.FINAL
     _oca_keywords = frozenset({'PRO.CATG', 'DRS.SLIT'})
-
+    _schema = {
+        'PRIMARY': None,
+        'SLIT': Table,
+        'SLIT_MODEL': Table,
+    }
 
 class LmLssTrace(BandLmMixin, LssTrace):
     pass
@@ -87,4 +91,26 @@ class LmLssTracePinhImage(BandLmMixin, LssTracePinhImage):
 
 
 class NLssTracePinhImage(BandNMixin, LssTracePinhImage):
+    pass
+
+class LssTracePinhTable(TableDataItem, abstract=True):
+    """
+    Traces of all pinholes.
+    """
+    _name_template = r'{band}_LSS_TRACE_PINH'
+    _title_template = r"{band} LSS trace pinh"
+    _description_template = "Table with polynomials describing the location of the pinhole traces on the detector"
+    _frame_group = cpl.ui.Frame.FrameGroup.CALIB  # TBC
+    _frame_level = cpl.ui.Frame.FrameLevel.FINAL # ALSO TBC
+    _oca_keywords = frozenset({'PRO.CATG', 'DRS.SLIT'})
+    _schema = {
+        'PRIMARY': None,
+        'TABLE': Table,
+    }
+
+class LmLssTracePinhTable(BandLmMixin, LssTracePinhTable):
+    pass
+
+
+class NLssTracePinhTable(BandNMixin, LssTracePinhTable):
     pass
