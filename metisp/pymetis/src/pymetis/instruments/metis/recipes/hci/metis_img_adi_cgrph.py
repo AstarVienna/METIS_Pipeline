@@ -75,6 +75,7 @@ class MetisImgAdiCgrphImpl(RawImageProcessor, MetisRecipeImpl):
         SciContrastRawLamd = qc.hci.HciSciContrastRawLamd
         SciContrastAdiLamd = qc.hci.HciSciContrastAdiLamd
         SciFwhm = qc.hci.HciSciFwhm
+
     def process(self) -> set[DataItem]:
         image = self.inputset.raw.load_data('DET1.DATA')[0]
         table = create_dummy_table()

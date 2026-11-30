@@ -68,8 +68,8 @@ class MetisLmAppSciCalibrateImpl(RawImageProcessor):
         SciContrastRawLamd = qc.hci.LmAppSciContrastRawLamd
         SciContrastAdiLamd = qc.hci.LmAppSciContrastAdiLamd
         SciFwhm = qc.hci.LmAppSciFwhm
+
     def process(self) -> set[DataItem]:
-        
             image = self.inputset.raw.load_data('DET1.DATA')[0]
             #image = create_dummy_image()
             table = create_dummy_table()
