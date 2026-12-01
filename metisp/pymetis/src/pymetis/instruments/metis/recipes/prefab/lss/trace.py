@@ -29,11 +29,10 @@ from pymetis.drl.trace import (measure_trace_edges, trace, traces_to_table,
                                collect_trace_parameters,
                                slit_positions_from_edge_traces)
 from pymetis.drl.trace_model import Trace
-from pymetis.drl.slit_model import fit_slit_model, slit_model_to_table
+from pymetis.drl.slit_model import fit_slit_model, slit_model_to_table, SlitModel
 
 
 from pymetis.engine.dataitems import DataItem, Hdu, PipelineProductSet
-from pymetis.engine.inputs import SinglePipelineInput
 from pymetis.engine.qc import QcParameterSet
 from pymetis.engine.core.functions.dummy import create_dummy_header
 
@@ -98,7 +97,16 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
         RCoeff = qc.trace.QcLssTraceRCoeff
         InterorderLevel = qc.trace.QcLssTraceInterorderLevel
 
-    def _collect_sigclip_params(self, frame_type) -> dict:
+    def _collect_sigclip_params(self, frame_type: str) -> dict:
+        """
+        Collect the sigma-clipping stacking parameters for a given frame type (flat or pinh).
+        Formats them into a dictionary that can be used as the kwargs in combine_image
+
+        Parameters
+        ----------
+        frame_type : str
+            Frame type whose stacking parameters to read, either 'flat' or 'pinh'.
+        """
         name = self.name
         return {
             'kappalow': float(self.parameters[f"{name}.stacking_{frame_type}.kappalow"].value),
@@ -156,9 +164,28 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
         #self.collect_qc_parameters(self.Qc.InterorderLevel(trace_parameters))
         return out
 
-    def _process_raw_frames(self, raw_images, stacking_method, frame_type):
+    def _process_raw_frames(self, raw_images: cpl.core.ImageList, 
+                            stacking_method: str, 
+                            frame_type: str) -> cpl.core.Image:
         """
-        Combine raw frames and run initial trace finding algorithm on combined image.
+        Combine the raw frames of one frame type into a single image.
+
+        Parameters
+        ----------
+        raw_images : cpl.core.ImageList
+            The raw frames to combine.
+        stacking_method : str
+            Combination method passed on to `combine_images`. For ``"sigclip"``
+            the clipping parameters are read from the recipe parameters
+            ``<recipe>.stacking_<frame_type>.*`` (`_collect_sigclip_params`); other
+            methods take no extra parameters.
+        frame_type : str
+            Frame type of `raw_images`, e.g. ``"pinh"`` or ``"flat"``. Only used to look up
+            the sigma-clipping parameters.
+
+        Returns
+        -------
+        The combined image, as returned by `combine_images`.
         """
         sigclip_kwargs = self._collect_sigclip_params(frame_type) if stacking_method == "sigclip" else {}
         combined_image = combine_images(raw_images, stacking_method, **sigclip_kwargs)
@@ -166,7 +193,36 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
         return combined_image
 
 
-    def _find_traces(self, combined_image, trace_parameters): 
+    def _find_traces(self, combined_image: cpl.core.Image, 
+                     trace_parameters: dict) -> tuple[np.ndarray, list[Trace]]: 
+        """
+        Detect the traces in the combined image.
+
+        The image is transposed before tracing, so that the dispersion direction
+        runs along x (columns) as `trace` expects.
+
+        Parameters
+        ----------
+        combined_image : cpl.core.Image
+            The combined frame (`_process_raw_frames`).
+        trace_parameters : dict
+            Keyword arguments for `trace`.
+
+        Returns
+        -------
+        trace_image : np.ndarray
+            The transposed image the traces were detected in. Trace coordinates
+            refer to this array, not to the original detector orientation.
+        traces : list[Trace]
+            The detected traces.
+
+        Raises
+        ------
+        cpl.core.DataNotFoundError
+            If no traces are found: the frames have no usable illumination, or
+            ``<recipe>.trace.noise`` / ``<recipe>.trace.min_cluster`` do not
+            match the signal level and detector size.
+        """
         trace_image = combined_image.as_array()
         # Rotating the image to detect traces along correct axis
         trace_image = trace_image.T
@@ -185,38 +241,72 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
 
     # TODO - this will be used in lots of places, can probably go somewhere common
     @staticmethod
-    def _get_det_number(inputset):
+    def _get_det_number(inputset) -> int:
         """
-        Read detector number from the first extension matching DET{i}.DATA from the 
-        first raw frame
+        Detector number of the raw frames, from their DET<n>.DATA extension names.
+
+        Every frame must have exactly one DET<n>.DATA extension, and all frames the
+        same n.
+
+        Raises
+        ------
+        cpl.core.BadFileFormatError
+            If a frame has no DET<n>.DATA extension, or more than one.
+        cpl.core.IllegalInputError
+            If the frames are from different detectors.
         """
         pattern = re.compile(r'DET(\d+)\.DATA')
         inputset.load_structure()
-        dets = [int(m.group(1)) for name in inputset.items[0].hdus if (m := pattern.fullmatch(name))]
 
-        # Checking all detector numbers are the same
+        dets = []
+        for item in inputset.items:
+            found = [int(m.group(1)) for name in item.hdus if (m := pattern.fullmatch(name))]
+            if len(found) != 1:
+                raise cpl.core.BadFileFormatError(
+                    f"{item.filename}: expected one DET<n>.DATA extension, found {found}")
+            dets.append(found[0])
+
+        # All frames must be from the same detector
         if len(set(dets)) > 1:
-            raise Msg.error("trace", 
-                            f"All detector numbers should be identical, found {dets}")
-
-        # Checking that a detector number is found
-        if not dets:
-            raise cpl.core.BadFileFormatError(
-                f"{inputset.items[0].filename}: no DET<n>.DATA extension found")
+            raise cpl.core.IllegalInputError(
+                f"All raw frames must be from the same detector, found {dets}")
 
         return dets[0]
 
 
-    def _measure_slit_edges(self, det, trace_parameters):
+    def _measure_slit_edges(self, det: int, trace_parameters: dict) -> tuple[Trace, Trace, Trace]:
         """
-        Combines raw images of the flat continuum illumination to make a master flat.
-        Uses master flat to run initial pyreduce trace finding algorithm, which is expected
-        to detect two traces along the slit edges. These are centred approx. 5 pixels from the true 
-        edge. These inital edge traces are then input to the measure_trace_edges function,
-        which can detect the actual slit edges.
+        Measure the illuminated edges of the slit from the flat-field frames.
 
-        Returns three Trace objects. Firslty, the top and bottom edges of the slit, and secondly the
-        slit itself, where the central position is halfway between the measured slit top and bottom.
+        The raw flats are combined into a master flat (`_process_raw_frames`, with
+        ``<recipe>.stacking_flat.method``), in which the PyReduce-based trace finder
+        (`_find_traces`) should detect exactly two traces, one along each slit
+        edge, about 5 pixels inside the true edge. `measure_trace_edges` then
+        locates the true edge of each: the bottom edge of the lower trace and the top 
+        edge of the upper one.
+
+        In debug mode the master flat is kept in `self.combined_flat` for saving.
+
+        Parameters
+        ----------
+        det : int
+            Detector number; the flats are read from the ``DET<det>.DATA``
+            extension.
+        trace_parameters : dict
+            Keyword arguments for `trace`.
+
+        Returns
+        -------
+        bottom_edge : Trace
+            The lower slit edge, as a trace whose `pos` is the edge.
+        top_edge : Trace
+            The upper slit edge, likewise.
+        slit : Trace
+            The slit as one trace: `bottom` / `top` are the two edges, `pos` the
+            line halfway between them, and `height` the edge separation at the
+            middle of the column range.
+
+        All three share the column range covered by both edge traces.
         """
         degree = trace_parameters['degree']
 
@@ -264,14 +354,46 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
         return bottom_edge, top_edge, slit
         
 
-    def _measure_slit_model(self, det, trace_parameters, bottom_edge, top_edge):
+    def _measure_slit_model(self, 
+                            det: int, 
+                            trace_parameters: dict, 
+                            bottom_edge: Trace, 
+                            top_edge: Trace) -> SlitModel:
         """
-        Combines raw images of pinhole grids, each shifted so that traces can be detected across the entire slit.
-        Runs trace finder on combined image, returning a polynomial description y = f(x) of each pinhole.
-        Using measured slit edges, it finds the position of each pinhole in slit coordinates (s), where 0 < s < 1.
-        A slit model, y = f(x,s) is then fit, to account for a changing trace shape across the cross-dispersion direction of the slit.
-        Pinhole traces are not used in the slit model if they are poorly fit by the 1D polynomial.
+        Fit the slit model y = f(x, s) from the combined pinhole frames.
 
+        The raw pinhole frames, with the pinhole grid shifted between exposures so
+        that together they cover the whole slit, are combined
+        (`_process_raw_frames`, with ``<recipe>.stacking_pinh.method``) and traced
+        (`_find_traces`), giving a polynomial y = f(x) for each pinhole. The first
+        and last traces are slit-edge detections, not pinholes, and are dropped.
+
+        Each pinhole's slit position s is found from the measured slit edges
+        (`slit_positions_from_edge_traces`): s = 0 on the bottom edge, s = 1 on the
+        top edge. The slit model is one 2D fit of y = f(x, s) to all pinhole traces
+        (`fit_slit_model`), so the trace shape may change across the slit. At the moment
+        there is no weighting or rejection of any trace if the fit isnt good. I have 
+        tried to keep this first version as simple as possible.
+
+        In debug mode the combined pinhole image is kept in `self.combined_pinh`
+        for saving.
+
+        Parameters
+        ----------
+        det : int
+            Detector number; the frames are read from the ``DET<det>.DATA``
+            extension.
+        trace_parameters : dict
+            Keyword arguments for `trace` (``<recipe>.trace.*``); its ``degree`` is
+            also the degree in x of the edge fits and the slit model.
+        bottom_edge, top_edge : Trace
+            The slit edges (`_measure_slit_edges`).
+
+        Returns
+        -------
+        slit_model : SlitModel
+            The fitted y = f(x, s); its degree in s is ``<recipe>.slit.degree``,
+            capped at the number of pinholes - 1.
         """
         degree = trace_parameters['degree']
 
@@ -316,24 +438,27 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
                         f"Rejected point-source traces {slit_model.rejected} from the slit model")
         Msg.info(self.__class__.__qualname__, f"Slit model rms = {slit_rms:.3f} px")
 
-        # Tables: the pinhole traces with their slit position, and the slit itself
-        pinh_table = traces_to_table(pinh_traces, degree)
-        pinh_table.new_column('SLIT_POS', cpl.core.Type.DOUBLE)
-        for row, value in enumerate(s):
-            pinh_table['SLIT_POS', row] = float(value)
+        # Storing pinhole traces as table for saving, only if recipe run in debug mode
+        if Msg.get_config()['level'] == Msg.SeverityLevel.DEBUG:
+            # Tables: the pinhole traces with their slit position, and the slit itself
+            pinh_table = traces_to_table(pinh_traces, degree)
+            pinh_table.new_column('SLIT_POS', cpl.core.Type.DOUBLE)
+            for row, value in enumerate(s):
+                pinh_table['SLIT_POS', row] = float(value)
 
-        return slit_model, pinh_table
+            self.pinh_table = pinh_table        
+
+        return slit_model
 
 
     def process(self) -> set[DataItem]:
-        """Create a dummy file (should do something more fancy in the future)"""
         # Reading detector number from first raw frame
         raw = self.inputset.raw
         det = self._get_det_number(raw)
         trace_parameters = collect_trace_parameters(self.name, self.parameters)
         
         bottom_edge, top_edge, slit = self._measure_slit_edges(det, trace_parameters)
-        slit_model, pinh_table = self._measure_slit_model(det, trace_parameters, bottom_edge, top_edge)
+        slit_model = self._measure_slit_model(det, trace_parameters, bottom_edge, top_edge)
     
         # Products - Trace table
         primary_header = create_dummy_header()
@@ -359,7 +484,7 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
                 self.ProductSet.PinhImage(create_dummy_header(),
                                           Hdu(header, self.combined_pinh, name=rf'DET{det}.DATA')),
                 self.ProductSet.PinhTable(create_dummy_header(),
-                                          Hdu(header, pinh_table, name=rf'TABLE')),
+                                          Hdu(header, self.pinh_table, name=rf'TABLE')),
 
             }
         
