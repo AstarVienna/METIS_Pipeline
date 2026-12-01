@@ -904,26 +904,29 @@ def measure_trace_edges(im: np.ndarray,
         deg = t.degree if degree is None else degree
         needed = max(min_bands, (deg + 1) if isinstance(deg, int) else 1)
 
-        if require_both:
-            if len(x_bottom) < needed:
-                Msg.debug('measure_trace_edges',
-                          f"Trace {t.m}: only {len(x_bottom)} of {len(band_centres)} bands gave a "
-                          f"bounded profile, need {needed}; edges left unmeasured")
-                continue
+        has_bottom = len(x_bottom) >= needed
+        has_top = len(x_top) >= needed
 
+        if require_both and not (has_bottom and has_top):
+            Msg.debug('measure_trace_edges',
+                      f"Trace {t.m}: {len(x_bottom)} bottom and {len(x_top)} top edge points "
+                      f"from {len(band_centres)} bands, need {needed} of each; "
+                      f"edges left unmeasured")
+            continue
+
+        # Without require_both each side is fitted on its own: a step edge has a
+        # crossing on one side only
+        if has_bottom:
             t.bottom = fit(np.asarray(x_bottom), np.asarray(bottoms), deg)
+        if has_top:
             t.top = fit(np.asarray(x_top), np.asarray(tops), deg)
+
+        if t.has_edges:
             # Evaluated at the midpoint of the column range rather than averaged over the
             # bands, so that a trace read back from the table reports the same height as the
             # one that was written -- `traces_from_table` has only the polynomials to work
             # from and derives the height the same way.
             t.height = float(t.height_at_x(0.5 * (t.column_range[0] + t.column_range[1])))
-        else:
-            # Each side on its own: a step edge has a crossing on one side only
-            if len(x_bottom) >= needed:
-                t.bottom = fit(np.asarray(x_bottom), np.asarray(bottoms), deg)
-            if len(x_top) >= needed:
-                t.top = fit(np.asarray(x_top), np.asarray(tops), deg)
 
     measured = sum(1 for t in traces if t.has_edges)
     one_sided = sum(1 for t in traces if (t.bottom is None) != (t.top is None))
@@ -1333,10 +1336,9 @@ def slit_positions_from_edge_traces(sources: list[Trace],
 
     Returns
     -------
-    (s, spread) : median slit position and the peak-to-peak variation of s along x,
-                  one value per source.
+    s : median slit position of s along x, one value per source.
     """
-    s_values, spreads = [], []
+    s_values = []
     for t in sources:
         start = max(t.column_range[0], bottom_edge.column_range[0], top_edge.column_range[0])
         end = min(t.column_range[1], bottom_edge.column_range[1], top_edge.column_range[1])
@@ -1350,7 +1352,6 @@ def slit_positions_from_edge_traces(sources: list[Trace],
 
         s = (t.y_at_x(x) - bottom) / (top - bottom)
         s_values.append(float(np.median(s)))
-        spreads.append(float(np.ptp(s)))
 
-    return np.array(s_values), np.array(spreads)
+    return np.array(s_values)
 
