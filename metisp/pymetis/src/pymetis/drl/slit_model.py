@@ -129,7 +129,7 @@ def _points(traces: list[Trace], polys: list[cpl.core.Polynomial],
     """
     ident = cpl.core.Polynomial(1)
     ident.set_coeff([1], 1.0)
-    xs, ys, ss, sig = [], [], [], []
+    xs, ys, ss = [], [], []
     for (t, poly, slit_pos) in zip(traces, polys, s):
         
         n, x0, dx = _columns(t.column_range)
