@@ -48,9 +48,52 @@ class MetisLmLssTrace(Recipe):
     _email: str = "wolfgang.kausch@uibk.ac.at"
     _copyright: str = "GPL-3.0-or-later"
     _synopsis: str = "Detection of LM order location on the 2RG detector"
+    _description: str = (
+        "Accepts two types of raw frame input. The first are flat continuum"
+        " illumination, which is used to detect the edges of the slit on the detector."
+        " The second type of frame are the pinhole grid with continuum illumination,"
+        " which are used to measure trace positions as a function of slit position."
+        " The raw pinhole frames are shifted, so that pinhole illumination appears across"
+        " most of the slit, rather than just the centre. Traces are detected for each pinhole"
+        " following the PyReduce algorithm. The same algorithm also detects the edges"
+        " of the flat continuum frame, but offset by approximately 5 pixels. The true"
+        " edges of the slit saved by this recipe are found by measuring the edges of"
+        " the offset traces found in the flat frame. The final output of the"
+        " recipe is one table with two extensions. The first extension is the"
+        " trace model describing the shape of the slit illumination on the detector,"
+        " derived from the flat frame. The second extension is the trace model"
+        " derived from the pinhole grid frame." \
+
+    )
 
     _matched_keywords: frozenset[str] = frozenset({'DET.DIT', 'DET.NDIT', 'DRS.SLIT'})
-    _algorithm = """Fancy algorithm description follows ***TBD*** """
+    _algorithm = """Stack the continuum-illuminated raw exposures.
+    Measure the approximate slit edges by fitting the adapted Pyreduce algorithm which is as follows:
+    
+    Estimate the local background by smoothing along the cross-dispersion direction
+    and threshold against it, to separate illuminated from inter-slice pixels.
+    Discard the detector borders, then close gaps and remove specks morphologically.
+    Label connected components and discard those too small or too narrow to constrain
+    a fit, then merge the clusters that belong to the same slice.
+    Fit a polynomial mid-line and top/bottom edge polynomials to each surviving cluster
+    and tabulate their coefficients together with the valid column range.
+
+    Precise slit edges are taken as the top and bottom edge polynomials for the top and bottom
+    approximate slit edges respectively.
+
+    Stack the pinhole grid continuum illuminated frames. Measure the pinhole traces within the
+    slit using the same adapted PyReduce algorithm as described above. 
+
+    For each pinhole trace, calculate its position across the slit, s, where 
+    0 < s < 1. s=0 and s=1 is determined from the measured slit edges, found from the 
+    flat continuum illumination. S, is the median of all slit positions calculated for
+    every x pixel accros the pinhole trace polynomial.
+
+    Fit a model of y = sum b_kj u^k s^j, u = (x - x0) / xs in -1..1 to points evaluated 
+    for each pixel column with each measured pinhole trace polynomial. The pixel column 
+    coordinates are rescaled from -1 to 1 in order to aide the fitting, which is done with 
+    cpl.core.Polynomial.fit.
+    """
 
     # ++++++++++++++++++ Define parameters ++++++++++++++++++
     parameters = ParameterList([
