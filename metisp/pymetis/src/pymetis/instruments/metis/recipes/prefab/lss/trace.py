@@ -35,7 +35,7 @@ from pymetis.drl.slit_model import fit_slit_model, slit_model_to_table
 from pymetis.engine.dataitems import DataItem, Hdu, PipelineProductSet
 from pymetis.engine.inputs import SinglePipelineInput
 from pymetis.engine.qc import QcParameterSet
-from pymetis.engine.core.functions.dummy import create_dummy_header, create_dummy_table
+from pymetis.engine.core.functions.dummy import create_dummy_header
 
 from pymetis.instruments.metis.dataitems.lss.trace import (LssTrace, LssTraceFlatImage, LssTracePinhImage,
                                                            LssTracePinhTable)
@@ -98,13 +98,13 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
         RCoeff = qc.trace.QcLssTraceRCoeff
         InterorderLevel = qc.trace.QcLssTraceInterorderLevel
 
-    def _collect_sigclip_params(self) -> dict:
+    def _collect_sigclip_params(self, frame_type) -> dict:
         name = self.name
         return {
-            'kappalow': float(self.parameters[f"{name}.stacking_pinh.kappalow"].value),
-            'kappahigh': float(self.parameters[f"{name}.stacking_pinh.kappahigh"].value),
-            'keepfrac': float(self.parameters[f"{name}.stacking_pinh.keepfrac"].value),
-            'mode': str(self.parameters[f"{name}.stacking_pinh.collapse_mode"].value).upper(),
+            'kappalow': float(self.parameters[f"{name}.stacking_{frame_type}.kappalow"].value),
+            'kappahigh': float(self.parameters[f"{name}.stacking_{frame_type}.kappahigh"].value),
+            'keepfrac': float(self.parameters[f"{name}.stacking_{frame_type}.keepfrac"].value),
+            'mode': str(self.parameters[f"{name}.stacking_{frame_type}.collapse_mode"].value).upper(),
         }
 
 
@@ -156,11 +156,11 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
         #self.collect_qc_parameters(self.Qc.InterorderLevel(trace_parameters))
         return out
 
-    def _process_raw_frames(self, raw_images, stacking_method):
+    def _process_raw_frames(self, raw_images, stacking_method, frame_type):
         """
         Combine raw frames and run initial trace finding algorithm on combined image.
         """
-        sigclip_kwargs = self._collect_sigclip_params() if stacking_method == "sigclip" else {}
+        sigclip_kwargs = self._collect_sigclip_params(frame_type) if stacking_method == "sigclip" else {}
         combined_image = combine_images(raw_images, stacking_method, **sigclip_kwargs)
 
         return combined_image
@@ -226,6 +226,7 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
         flat_combined_image = self._process_raw_frames(
             flat_raw_images, 
             flat_method,
+            'flat'
          )
 
         # Storing this image for saving, only if recipe run in debug mode
@@ -278,7 +279,7 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
         pinh_raw_images = self.inputset.pinh_raw.use().load_data(extension=rf'DET{det}.DATA')
         pinh_method = self.parameters[f"{self.name}.stacking_pinh.method"].value
         pinh_combined_image = self._process_raw_frames(
-            pinh_raw_images, pinh_method)
+            pinh_raw_images, pinh_method, 'pinh')
 
         # Storing this image for saving, only if recipe run in debug mode
         if Msg.get_config()['level'] == Msg.SeverityLevel.DEBUG:
