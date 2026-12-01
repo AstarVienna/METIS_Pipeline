@@ -62,6 +62,42 @@ class MetisLmLssTrace(Recipe):
             alternatives=("average", "median", "sigclip"),
         ),
 
+        ParameterValue(
+            name=f"{_name}.stacking_flat.kappalow",
+            context=_name,
+            description="Kappa-factor for the lower clipping threshold, used only if "
+                        "stacking_flat.method is 'sigclip'. kappalow + kappahigh must be positive",
+            default=3.0,
+        ),
+
+        ParameterValue(
+            name=f"{_name}.stacking_flat.kappahigh",
+            context=_name,
+            description="Kappa-factor for the upper clipping threshold, used only if "
+                        "stacking_flat.method is 'sigclip'. kappalow + kappahigh must be positive",
+            default=3.0,
+        ),
+
+        ParameterRange(
+            name=f"{_name}.stacking_flat.keepfrac",
+            context=_name,
+            description="Minimum fraction of values to keep per pixel, used only if "
+                        "stacking_flat.method is 'sigclip'. Must satisfy 0 < keepfrac <= 1; "
+                        "1 disables clipping",
+            default=0.5,
+            min=0.0,
+            max=1.0,
+        ),
+
+        ParameterEnum(
+            name=f"{_name}.stacking_flat.collapse_mode",
+            context=_name,
+            description="Centre of the sigma-clipping acceptance range, used only if "
+                        "stacking_flat.method is 'sigclip': 'mean' or 'median'",
+            default="median",
+            alternatives=("mean", "median"),
+        ),
+
         ParameterEnum(
             name=f"{_name}.stacking_pinh.method",
             context=_name,
@@ -229,14 +265,6 @@ class MetisLmLssTrace(Recipe):
             default=2,
             min=0,
             max=4,
-        ),
-
-        ParameterValue(
-            name=f"{_name}.slit.kappa",
-            context=_name,
-            description="Kappa-sigma threshold for rejecting point-source traces that deviate "
-                        "from the slit model",
-            default=3.0,
         ),
     ])
     # Only dummy values for the time being!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
