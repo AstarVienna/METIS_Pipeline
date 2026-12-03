@@ -11,8 +11,10 @@ on frames with nothing to find, FWHM measurement, and the round trip through the
 import numpy as np
 import pytest
 
+import cpl
+
 from pymetis.drl.trace import (measure_trace_edges, measure_trace_fwhm, trace,
-                               traces_from_table, traces_to_table)
+                               traces_from_table, traces_to_table, degree_or_best)
 from pymetis.drl.trace_model import Trace
 from pymetis.instruments.metis.dataitems.distortion import IfuDistortionTable
 
@@ -339,3 +341,20 @@ class TestMeasureTraceEdges:
 
     def test_no_traces_is_a_no_op(self):
         measure_trace_edges(np.zeros((NROW, NCOL)), [], degree=2)
+
+
+class TestDegreeOrBest:
+    """`trace` accepts a fixed degree or `best`; CPL parameters are singly typed."""
+
+    @pytest.mark.parametrize("value, expected", [("2", 2), (2, 2), (" 3 ", 3), ("0", 0)])
+    def test_integers_come_back_as_integers(self, value, expected) -> None:
+        assert degree_or_best(value) == expected
+
+    @pytest.mark.parametrize("value", ["best", " best "])
+    def test_best_is_passed_through(self, value) -> None:
+        assert degree_or_best(value) == 'best'
+
+    @pytest.mark.parametrize("value", ["", "2.5", "worst", "best2"])
+    def test_anything_else_is_rejected(self, value) -> None:
+        with pytest.raises(cpl.core.IllegalInputError, match="integer or 'best'"):
+            degree_or_best(value)
