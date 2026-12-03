@@ -38,7 +38,6 @@ Coordinates follow `pymetis.drl.trace`: x is the column (dispersion) index, y th
 """
 
 import math
-import statistics
 from dataclasses import dataclass, field
 
 import cpl

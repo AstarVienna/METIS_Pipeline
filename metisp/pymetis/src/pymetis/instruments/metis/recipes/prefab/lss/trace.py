@@ -17,8 +17,6 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 """
 import re
-from typing import Literal
-
 import numpy as np
 
 import cpl
@@ -147,8 +145,8 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
         out.append(self.collect_qc_parameters(self.Qc.LPolyDeg(degree)))
 
         # TODO verify that this is indeed the correct right and left and this is the way to determine this
-        r_index = table.get_column_maxpos('trace_nb')
-        l_index = table.get_column_minpos('trace_nb')
+        #r_index = table.get_column_maxpos('trace_nb')
+        #l_index = table.get_column_minpos('trace_nb')
 
         ## TODO - should double check that each order should be saved
         #for order, value in enumerate(table.column_array('pos')[0][r_index]):
@@ -484,7 +482,7 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
                 self.ProductSet.PinhImage(create_dummy_header(),
                                           Hdu(header, self.combined_pinh, name=rf'DET{det}.DATA')),
                 self.ProductSet.PinhTable(create_dummy_header(),
-                                          Hdu(header, self.pinh_table, name=rf'TABLE')),
+                                          Hdu(header, self.pinh_table, name=r'TABLE')),
 
             }
         
