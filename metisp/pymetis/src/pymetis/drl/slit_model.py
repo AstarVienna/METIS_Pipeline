@@ -23,7 +23,7 @@ A trace can then be evaluated at any position along the slit, not only at the so
 """
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import cpl
 from cpl.core import Msg
