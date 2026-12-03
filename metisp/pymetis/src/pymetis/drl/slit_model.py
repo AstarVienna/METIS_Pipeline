@@ -18,23 +18,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 Continuous model of the trace position across a long slit, y = f(x, s).
 
-The traces of point sources placed along the slit (the LSS pinhole frame) are each
-fitted as a 1D polynomial y = sum_i c_i x^i. This module
-fits every coefficient c_i as a polynomial in the slit position s, so that
-
-    y(x, s) = sum_i c_i(s) x^i,    c_i(s) = sum_j C[i, j] s^j,
-
-and stores the result as a 2D `cpl.core.Polynomial` (dimension 0 = x, dimension 1 = s).
+Stores the result as a 2D `cpl.core.Polynomial` (dimension 0 = x, dimension 1 = s).
 A trace can then be evaluated at any position along the slit, not only at the sources.
-
-The approach is the one of the MICADO pipeline (`mcd_trace_get_subtrace` in
-`mcd_spec_trace.c`), which interpolates the trace coefficients across the slit with a
-quadratic in s, here applied to all point-source traces rather than to the three edges
-of one trace. Outlying traces are removed by iterative kappa-sigma clipping on their
-RMS distance from the model, so that a single badly traced source does not drag it.
-
-Coordinates follow `pymetis.drl.trace`: x is the column (dispersion) index, y the row
-(cross-dispersion) index, both 0-based pixels of the image that was traced.
 """
 
 import math
@@ -59,13 +44,15 @@ class SlitModel:
     degree_x, degree_s : int
         Degrees of the model in x and in s.
     column_range : tuple[int, int]
-        Columns `[start, end)` covered by every trace used in the fit; the model is an
-        extrapolation outside them.
+        Columns `[start, end)` used to evaluate a trace at a certain slit position.
+        When instantiating a SlitModel via `fit_slit_model`, this is the union of all 
+        traces' column ranges.
     s_range : tuple[float, float]
         Smallest and largest slit position of the traces used in the fit.
-    rejected : list[int]
-        Indices (into the traces passed to `fit_slit_model`, after dropping `None`s) of
-        the traces removed by kappa-sigma clipping.
+    rms : float
+        RMS difference [pix] between the traces and the model at their slit positions.
+    redchisq : float
+        Reduced chi-squared of the fit, using the traces' own fit RMS as uncertainties.
     """
 
     polynomial: cpl.core.Polynomial
@@ -76,7 +63,6 @@ class SlitModel:
     n_points: int = 0
     rms: float = float("nan")
     redchisq: float = float("nan")
-    rejected: list[int] = field(default_factory=list)
 
     def y_at(self, x: float, s: float) -> float:
         """ Cross-dispersion position of slit position `s` at column `x`. """
@@ -192,7 +178,7 @@ def _trace_rms(trace_poly: cpl.core.Polynomial, model: SlitModel, s: float,
     return math.sqrt(diff.mean())
 
 
-def fit_slit_model(traces: list[Trace | None],
+def fit_slit_model(traces: list[Trace],
                    s_values: list[float],
                    degree_x: int,
                    degree_s: int) -> tuple[SlitModel, cpl.core.Vector]:
@@ -201,20 +187,13 @@ def fit_slit_model(traces: list[Trace | None],
 
     Parameters
     ----------
-    traces : list[Trace | None]
-        One measured trace per point source; `None` entries are skipped.
+    traces : list[Trace]
+        One measured trace per pinhol source; `None` entries are skipped.
         Traces may have different degrees and column ranges.
     s_values : list[float]
         Slit position of each trace, same order as `traces`.
     degree_x, degree_s : int
         Model degrees; degree_s is capped at (number of distinct s - 1).
-    kappa, max_iterations
-        Per-trace clipping: a trace whose RMS distance from the model exceeds
-        the median by more than kappa MAD sigmas is removed and the model
-        refitted. max_iterations = 0 disables it.
-    weighted : bool
-        Weight each trace's points by 1 / Trace.residual (its own fit RMS)
-        through fitsigm. Needs every trace to have residual > 0.
 
     Returns
     -------
