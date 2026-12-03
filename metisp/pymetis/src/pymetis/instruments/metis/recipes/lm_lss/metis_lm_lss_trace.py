@@ -87,7 +87,7 @@ class MetisLmLssTrace(Recipe):
     For each pinhole trace, calculate its position across the slit, s, where 
     0 < s < 1. s=0 and s=1 is determined from the measured slit edges, found from the 
     flat continuum illumination. S, is the median of all slit positions calculated for
-    every x pixel accros the pinhole trace polynomial.
+    every x pixel across the pinhole trace polynomial.
 
     Fit a model of y = sum b_kj u^k s^j, u = (x - x0) / xs in -1..1 to points evaluated 
     for each pixel column with each measured pinhole trace polynomial. The pixel column 
