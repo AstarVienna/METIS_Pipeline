@@ -269,6 +269,11 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
             raise cpl.core.IllegalInputError(
                 f"All raw frames must be from the same detector, found {dets}")
 
+        if not dets:
+            raise cpl.core.BadFileFormatError(
+                "No frames found with an extension named 'DET<NUMBER>.DATA'"
+            )
+
         return dets[0]
 
 
