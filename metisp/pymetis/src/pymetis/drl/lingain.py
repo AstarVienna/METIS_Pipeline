@@ -4,7 +4,6 @@ import cpl
 from hdrl.core import Image as HdrlImage, ImageList as HdrlImageList
 import copy
 
-from typing import Literal, Optional
 
 def limit_flux_image_cpl(image: CplImage, satlimit=20000) -> (CplImage, CplMask):
     """
@@ -55,12 +54,12 @@ def limit_flux(images, satlimit=20000) -> (CplImageList | CplImage, CplMask):
     """
     lim_masks=[]
     if isinstance(images, CplImageList):
-        Msg.info("limit_flux",f"Truncating raw image(s) to saturation limit.")
+        Msg.info("limit_flux","Truncating raw image(s) to saturation limit.")
         for i, image in enumerate(images):
             images[i], lim_mask = limit_flux_image_cpl(image, satlimit)
             lim_masks.append(lim_mask)
     elif isinstance(images, CplImage):
-        Msg.info("limit_flux",f"Truncating raw image(s) to saturation limit.")
+        Msg.info("limit_flux","Truncating raw image(s) to saturation limit.")
         images, lim_mask  = limit_flux_image_cpl(images, satlimit)
         lim_masks.append(lim_mask)
     else:
@@ -118,7 +117,7 @@ def correct_gain(images: HdrlImageList | HdrlImage, gain: (float, float)
     """
 
     if isinstance(images, HdrlImageList) | isinstance(images, HdrlImage):
-        Msg.info("correct_gain",f"Correct linearized image(s) for gain")
+        Msg.info("correct_gain","Correct linearized image(s) for gain")
         images.mul_scalar(gain)
     else:
         raise ValueError(f"Unknown input type {type(images)}")
@@ -144,11 +143,11 @@ def correct_nonlinearity(images: HdrlImageList | HdrlImage,
     """
 
     if isinstance(images, HdrlImageList):
-        Msg.info("correct_nonlinearity",f"Correcting raw images for non-linearity")
+        Msg.info("correct_nonlinearity","Correcting raw images for non-linearity")
         for i, image in enumerate(images):
             images[i] = correct_nonlinearity_image_hdrl(image, linearity_map)
     elif isinstance(images, HdrlImage):
-        Msg.info("correct_nonlinearity",f"Correcting raw image for non-linearity")
+        Msg.info("correct_nonlinearity","Correcting raw image for non-linearity")
         images = correct_nonlinearity_image_hdrl(images, linearity_map)
     else:
         raise ValueError(f"Unknown input type {type(images)}")

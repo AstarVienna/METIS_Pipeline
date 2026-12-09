@@ -115,7 +115,7 @@ class MetisBaseImgFlatTwilightImpl(DarkImageProcessor, MetisRecipeImpl, ABC):
         self.ndits=ndits
 
         Msg.info(self.__class__.__qualname__,
-                 f"Loading Gain values")
+                 "Loading Gain values")
 
         gain_table = self.inputset.gain_map.load_data(extension='DET1.SCI')
         gain=gain_table['gain'][0][0] # unpack value from table
@@ -127,7 +127,7 @@ class MetisBaseImgFlatTwilightImpl(DarkImageProcessor, MetisRecipeImpl, ABC):
         self.ipc=1. # this needs to be grabbed from METIS description
 
         Msg.info(self.__class__.__qualname__,
-                 f"Loading Linearity Map")
+                 "Loading Linearity Map")
 
         linearity_sci = self.inputset.linearity.load_data(extension='DET1.SCI') # this is a CplImageList with polynomial coeffs.
         linearity_err = self.inputset.linearity.load_data(extension='DET1.ERR') # this is a CplImageList with the errors
@@ -351,7 +351,7 @@ class MetisBaseImgFlatLampImpl(DarkImageProcessor, MetisRecipeImpl, ABC):
         self.ndits=ndits
 
         Msg.info(self.__class__.__qualname__,
-                 f"Loading Gain values")
+                 "Loading Gain values")
 
         gain_table = self.inputset.gain_map.load_data(extension='DET1.SCI')
         gain=gain_table['gain'][0][0] # unpack value from table
@@ -363,7 +363,7 @@ class MetisBaseImgFlatLampImpl(DarkImageProcessor, MetisRecipeImpl, ABC):
         self.ipc=1. # this needs to be grabbed from METIS description
 
         Msg.info(self.__class__.__qualname__,
-                 f"Loading Linearity Map")
+                 "Loading Linearity Map")
 
         linearity_sci = self.inputset.linearity.load_data(extension='DET1.SCI') # this is a CplImageList with polynomial coeffs.
         linearity_err = self.inputset.linearity.load_data(extension='DET1.ERR') # this is a CplImageList with the errors

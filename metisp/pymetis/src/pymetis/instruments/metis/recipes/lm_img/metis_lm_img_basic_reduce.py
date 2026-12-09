@@ -25,7 +25,7 @@ from cpl.core import Msg
 from pymetis.drl.noise import estimate_noise_list_new
 from pymetis.drl.image import zeros_like
 from pymetis.engine.core.parameter import ParameterList, ParameterEnum
-from pymetis.engine.dataitems import DataItem, Hdu, PipelineProductSet
+from pymetis.engine.dataitems import DataItem, PipelineProductSet
 from pymetis.engine.qc import QcParameterSet, QcParameter
 from pymetis.engine.recipes import Recipe
 from pymetis.engine.core.functions.dummy import create_dummy_header
@@ -41,7 +41,6 @@ from hdrl.core import Image as HdrlImage, ImageList as HdrlImageList
 from pymetis.drl.lingain import correct_gain, correct_nonlinearity
 from pymetis.engine.core.classes.image import EnhancedImage
 from pymetis.instruments.metis.description import Metis
-from pymetis.instruments.metis import qc
 
 class MetisLmImgBasicReduceImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, MetisRecipeImpl):
     class InputSet(DarkImageProcessor.InputSet):
@@ -125,7 +124,7 @@ class MetisLmImgBasicReduceImpl(BandLmMixin, Detector2rgMixin, DarkImageProcesso
         dark_hdrl = HdrlImage(dark_sci,dark_err) # this is an HdrlImage
 
         dark_bpm_bool = cpl.core.Mask((dark_dq.as_array().astype("int32") & ~(1 << 16)).astype(bool)) # this selects all DQ that is not edge
-        dark_edge_bool = cpl.core.Mask((dark_dq.as_array().astype("int32") & (1 << 16)).astype(bool)) # this selects the EDGE
+#        dark_edge_bool = cpl.core.Mask((dark_dq.as_array().astype("int32") & (1 << 16)).astype(bool)) # this selects the EDGE
         dark_bpm = cpl.core.Mask(dark_bpm_bool) # this is too simple. some pixels are really bad, others can still be used if they are flagged
 
         dark_hdrl.reject_from_mask(dark_bpm)
@@ -136,7 +135,7 @@ class MetisLmImgBasicReduceImpl(BandLmMixin, Detector2rgMixin, DarkImageProcesso
         flat_hdrl = HdrlImage(flat_sci,flat_err) # this is an HdrlImage
 
         flat_bpm_bool = cpl.core.Mask((flat_dq.as_array().astype("int32") & ~(1 << 16)).astype(bool))
-        flat_edge_bool = cpl.core.Mask((flat_dq.as_array().astype("int32") & (1 << 16)).astype(bool))
+#        flat_edge_bool = cpl.core.Mask((flat_dq.as_array().astype("int32") & (1 << 16)).astype(bool))
         flat_bpm = cpl.core.Mask(flat_bpm_bool) # this is too simple. some pixels are really bad, others can still be used
 
         flat_hdrl.reject_from_mask(flat_bpm)
@@ -223,7 +222,7 @@ class MetisLmImgBasicReduceImpl(BandLmMixin, Detector2rgMixin, DarkImageProcesso
             output.dq.add(output.rejected(), Metis.MaskFlags.BAD)
             output.reject()
 
-            bad_pixels = output.dq[...]
+#            bad_pixels = output.dq[...]
             # mflat.reject_from_mask(bad_pixels)
 
         # Msg.info(self.__class__.__qualname__, "Calculating QC parameters")
@@ -250,7 +249,7 @@ class MetisLmImgBasicReduceImpl(BandLmMixin, Detector2rgMixin, DarkImageProcesso
         #
         # # FixMe: At skeleton level the primary header of the first raw serves as the
         # #        extension header, for all three layers
-            primary_header = cpl.core.PropertyList.load(self.inputset.raw.frameset[i].file, 0)
+#            primary_header = cpl.core.PropertyList.load(self.inputset.raw.frameset[i].file, 0)
             header_image = cpl.core.PropertyList.load(self.inputset.raw.frameset[i].file, 0)
             #header_image.append(qc)
             output.header_image = header_image

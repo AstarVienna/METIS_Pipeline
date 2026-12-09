@@ -20,9 +20,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 from abc import ABC
 
 import hdrl
-from cpl.core import Msg, Image
+from cpl.core import Msg
 import cpl
-from pymetis.drl.noise import estimate_noise
 from pymetis.instruments.metis.inputs.common import MasterDarkInput
 from pymetis.instruments.metis.recipes.prefab.rawimage import RawImageProcessor
 from hdrl.core import Image as HdrlImage
@@ -69,7 +68,7 @@ class DarkImageProcessor(RawImageProcessor, ABC):
         master_dark_hdrl = HdrlImage(master_dark_sci, master_dark_err) # this is an HdrlImage
 
         master_dark_bpm_bool = cpl.core.Mask((master_dark_dq.as_array().astype("int32") & ~(1 << 16)).astype(bool)) # all bad pixels excluding the edge pixels
-        master_dark_edge_bool = cpl.core.Mask((master_dark_dq.as_array().astype("int32") & (1 << 16)).astype(bool)) # only the edge pixels
+#        master_dark_edge_bool = cpl.core.Mask((master_dark_dq.as_array().astype("int32") & (1 << 16)).astype(bool)) # only the edge pixels
         master_dark_bpm = cpl.core.Mask(master_dark_bpm_bool) # this is too simple. some pixels are really bad, others can still be used
         master_dark_hdrl.reject_from_mask(master_dark_bpm)
         for i,_ in enumerate(images):

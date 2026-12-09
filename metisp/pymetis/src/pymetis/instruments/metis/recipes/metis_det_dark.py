@@ -185,7 +185,7 @@ class MetisDetDarkImpl(PersistenceCorrectionMixin, RawImageProcessor, MetisRecip
         ndits=np.array(np.float64(ndits))
 
         Msg.info(self.__class__.__qualname__,
-                 f"Loading Gain values")
+                 "Loading Gain values")
 
         gain_table = self.inputset.gain_map.load_data(extension=f'DET{detector:1d}.SCI')
         gain=gain_table['gain'][0][0] # unpack value from table
@@ -195,7 +195,7 @@ class MetisDetDarkImpl(PersistenceCorrectionMixin, RawImageProcessor, MetisRecip
                  f"Loaded gain {gain} +- {gain_err} e/ADU")
 
         Msg.info(self.__class__.__qualname__,
-                 f"Loading Linearity Map")
+                 "Loading Linearity Map")
 
         linearity_sci = self.inputset.linearity.load_data(extension=f'DET{detector:1d}.SCI') # this is a CplImageList with polynomial coeffs.
         linearity_err = self.inputset.linearity.load_data(extension=f'DET{detector:1d}.ERR') # this is a CplImageList with the errors
