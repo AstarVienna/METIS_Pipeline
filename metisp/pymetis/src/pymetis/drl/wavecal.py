@@ -259,6 +259,7 @@ def extract_collapsed_spectrum(image: np.ndarray,
         the correction had nothing valid to interpolate from.
     """
     ncol = image.shape[1]
+
     int_height = max(int(round(height)), 1)
     # `rectify_trace`'s strip is only as wide as `trace.column_range` and is indexed
     # from its start, not from the detector's column 0 -- the tilt model and the
@@ -285,6 +286,7 @@ def extract_collapsed_spectrum(image: np.ndarray,
     collapsed = np.ma.median(np.ma.masked_invalid(strip), axis=0)
     spectrum = np.ma.masked_all(ncol)
     spectrum[start:end] = collapsed
+
     return spectrum
 
 
@@ -350,6 +352,7 @@ def assign_wavelengths(groups: list[list[Line]],
         The number of groups that were assigned a wavelength.
     """
     if not groups or not wavelengths:
+        print("!!!!!!!!!!!!!!!!!!!!!! in here aaa")
         return 0
 
     positions = np.array([np.mean([m.position for m in g]) for g in groups])
@@ -364,7 +367,8 @@ def assign_wavelengths(groups: list[list[Line]],
     Msg.info('assign_wavelengths',
                 f"Expected wavelengths: {expected}")
 
-    if approximate is not None:
+    if approximate is not None:    
+        print("!!!!!!!!!!!!!!!!!!!!!! in here")
         predicted = polyval2d_safe(positions, np.zeros_like(positions), approximate)
 
         if tolerance is not None and expected.size > 1:
@@ -407,6 +411,23 @@ def assign_wavelengths(groups: list[list[Line]],
         # Deliberately no fall-through to positional matching. The model is better
         # information than the ordering, so if it rejects every candidate then the
         # detections are not the expected lines and must not be relabelled as such.
+
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(10, 3))
+        for w in expected:
+            ax.axvline(w, color="tab:blue", lw=1)
+            if tolerance is not None:
+                ax.axvspan(w - tolerance, w + tolerance, color="tab:blue", alpha=0.15)
+        ok = [i in used_groups for i in range(len(groups))]
+        ax.scatter(predicted, np.zeros_like(predicted), c=np.where(ok, "green", "red"), zorder=3)
+        for p, lam in zip(positions, predicted):
+            ax.annotate(f"{p:.0f}", (lam, 0), xytext=(0, 6), textcoords="offset points",
+                        ha="center", fontsize=7)
+        ax.set_yticks([])
+        ax.set_xlabel("wavelength")
+        ax.set_title(f"{assigned} of {len(groups)} lines identified")
+        plt.show()
+
         return assigned
 
     if len(groups) == len(expected):
@@ -551,6 +572,93 @@ def fit_wavelength_solution(lines: list[Line],
 
     return coefficients, rms, degree_used
 
+def plot_slice_spectra(image: np.ndarray,
+                       trace: Trace,
+                       *,
+                       height: float,
+                       spectra: np.ndarray,
+                       offsets: np.ndarray,
+                       collapsed: np.ma.MaskedArray,
+                       lines: list[Line],
+                       detect_options: dict,
+                       filename: str | None = None) -> None:
+    """
+    Debug plot of what `solve_slice` sees: the image around the slice, the offset
+    spectra, and the collapsed spectrum as `detect_lines` prepares it, with both detection
+    thresholds and the lines that passed.
+
+    Saved to `filename` if given, otherwise shown with `plt.show()`.
+    """
+    import matplotlib.pyplot as plt
+    from pymetis.drl.lines import prepare_spectrum, _detection_threshold
+
+    label = f"slice {trace.m if trace.m is not None else 0}"
+    smoothing = float(detect_options.get('smoothing', 1.0))
+    cutoff = float(detect_options.get('cutoff', 0.1))
+    min_snr = float(detect_options.get('min_snr', 5.0))
+    edge_margin = int(detect_options.get('edge_margin', 10))
+
+    fig, axes = plt.subplots(3, 1, figsize=(14, 11), gridspec_kw={'height_ratios': [1.2, 1, 1.2]})
+
+    # 1. The image around the slice, with the mid-line and the extraction band
+    ax = axes[0]
+    nrow, ncol = image.shape
+    x = np.arange(ncol)
+    y_mid = trace.y_at_x(x)
+    lo = max(int(np.nanmin(y_mid) - 1.5 * height), 0)
+    hi = min(int(np.nanmax(y_mid) + 1.5 * height), nrow)
+    cut = image[lo:hi]
+    vmin, vmax = np.nanpercentile(cut, [5, 99.5])
+    ax.imshow(cut, origin='lower', aspect='auto', cmap='gray', vmin=vmin, vmax=vmax,
+              extent=(-0.5, ncol - 0.5, lo - 0.5, hi - 0.5))
+    ax.plot(x, y_mid, color='red', lw=1, label='trace mid-line')
+    ax.plot(x, y_mid - height / 2, color='orange', lw=0.8, ls='--', label='extraction band')
+    ax.plot(x, y_mid + height / 2, color='orange', lw=0.8, ls='--')
+    ax.set_title(f"{label}: image around the slice (height {height:.1f} px)", fontsize=10)
+    ax.set_ylabel('y [px]')
+    ax.legend(loc='upper right', fontsize=8)
+
+    # 2. The offset spectra, as extracted
+    ax = axes[1]
+    for spectrum, offset in zip(spectra, offsets):
+        n_valid = int(np.ma.count(spectrum)) if np.ma.isMaskedArray(spectrum) else spectrum.size
+        ax.plot(np.ma.filled(np.ma.asarray(spectrum, dtype=float), np.nan), lw=0.8,
+                label=f"offset {offset:+.1f} px ({n_valid} valid px)")
+    ax.set_title(f"{label}: offset spectra (used for the tilt)", fontsize=10)
+    ax.set_ylabel('counts')
+    ax.legend(fontsize=7, ncol=3)
+
+    # 3. The collapsed spectrum as detect_lines sees it, with its thresholds
+    ax = axes[2]
+    n_valid = int(np.ma.count(collapsed)) if np.ma.isMaskedArray(collapsed) else collapsed.size
+    if n_valid == 0:
+        ax.text(0.5, 0.5, "collapsed spectrum is fully masked: detect_lines was not run",
+                transform=ax.transAxes, ha='center', color='red')
+    else:
+        prepared, noise = prepare_spectrum(collapsed, smoothing)
+        ax.plot(prepared, color='k', lw=0.8,
+                label=f"background-subtracted, smoothed ({smoothing:g} px)")
+        cut_level = _detection_threshold(prepared, cutoff)
+        if cut_level is not None:
+            ax.axhline(cut_level, color='tab:blue', ls='--', lw=1,
+                       label=f"cutoff {cutoff:g} -> {cut_level:.3g}")
+        if min_snr > 0:
+            ax.axhline(min_snr * noise, color='tab:orange', ls='--', lw=1,
+                       label=f"min_snr {min_snr:g} x noise {noise:.3g} = {min_snr * noise:.3g}")
+        ax.axvspan(0, edge_margin, color='0.85')
+        ax.axvspan(prepared.size - 1 - edge_margin, prepared.size, color='0.85')
+        for line in lines:
+            ax.axvline(line.position, color='green', lw=1, alpha=0.7)
+        ax.set_title(f"{label}: collapsed spectrum, {len(lines)} lines detected (green); "
+                     f"a peak must clear both dashed lines", fontsize=10)
+    ax.set_xlabel('x: column [px]')
+    ax.set_ylabel('counts above background')
+    ax.legend(fontsize=8, loc='upper right')
+
+    plt.tight_layout()
+
+    plt.show()
+
 
 def solve_slice(image: np.ndarray,
                 trace: Trace,
@@ -626,6 +734,9 @@ def solve_slice(image: np.ndarray,
     lines = ([] if collapsed.count() == 0
             else detect_lines(collapsed, offset=0.0, **detect_options))
 
+    plot_slice_spectra(image, trace, height=height, spectra=spectra, offsets=offsets,
+                        collapsed=collapsed, lines=lines, detect_options=detect_options)
+    
     groups = [[line] for line in lines]
     assign_wavelengths(groups, wavelengths,
                        approximate=approximate, tolerance=match_tolerance)
