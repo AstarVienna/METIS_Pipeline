@@ -61,7 +61,7 @@ class MetisLmImgBackgroundImpl(BandLmMixin, Detector2rgMixin, MetisRecipeImpl):
         # load data TODO get 3 extensions once BASIC_REDUCE is set up
         #science_images = self.inputset.basic_reduced.load_data('DET1.DATA')
 
-        science_images = self.inputset.basic_reduced.load_data('DET1.DATA')
+        science_images = self.inputset.basic_reduced.load_data('DET1.SCI')
         Msg.info(self.__class__.__qualname__, f"Loaded {len(science_images)} science images")
 
         science_images_hdrl = hdrl.core.ImageList()        
@@ -208,7 +208,7 @@ class MetisLmImgBackgroundImpl(BandLmMixin, Detector2rgMixin, MetisRecipeImpl):
             primary_header,
             *background_enhanced.hdus()
         )
-        product_set |= {product}
+#        product_set |= {product}
 
 
         
