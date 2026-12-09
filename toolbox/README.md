@@ -76,3 +76,23 @@ edps -w metis.metis_lm_img_wkf -i $SOF_DATA
 ## Installation via METIS Test Runner, with GUI
 
 follow the instructions [here](https://github.com/AstarVienna/MTR)
+
+## Rerunning EDPS from scratch
+
+`edps_rerun.py` stops the EDPS server, deletes everything EDPS wrote (the job database and
+the instrument directories in the `base_dir` of `~/.edps/application.properties`), runs a
+workflow again and summarises which jobs have products.
+
+```
+./edps_rerun.py -n      # dry run: show what would be stopped, deleted and run
+./edps_rerun.py         # asks before deleting
+```
+
+It refuses to delete anything unless the directory contains only what EDPS creates, and never
+touches a home directory, the pipeline checkout, the recipes or the input data. The rules are
+tested in `test_edps_rerun.py` (`./edps_rerun.py --self-test`).
+
+Nothing is built in: code, tools, recipes and products are located through `PYTHONPATH`,
+`VIRTUAL_ENV`, `PYESOREX_PLUGIN_DIR` and `PYESOREX_OUTPUT_DIR`, as the ESO tools do, and the
+input directory, the workflow and the instrument names come from `~/.config/edps-rerun.toml`
+(see `config/edps-rerun.example.toml`). Needs Python 3.11 or newer and nothing else.
