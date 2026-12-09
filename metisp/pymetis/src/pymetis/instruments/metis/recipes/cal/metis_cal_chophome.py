@@ -83,6 +83,7 @@ class MetisCalChophomeImpl(BandLmMixin, Detector2rgMixin, RawImageProcessor, Met
         Snr = qc.chophome.CalChophomeSnr
         OffX = qc.chophome.CalChophomeOffx
         OffY = qc.chophome.CalChophomeOffy
+
     def process(self) -> set[DataItem]:
         """This function processes the input images
 
@@ -120,7 +121,7 @@ class MetisCalChophomeImpl(BandLmMixin, Detector2rgMixin, RawImageProcessor, Met
                 self.Qc.YcenStdev(pinhole_loc['ycenstd']),
                 self.Qc.Fwhm(pinhole_loc['fwhm_x']),
                 # FixMe: FWHM should be 2D?
-                self.Qc.Snr(pinhole_loc['snr']),
+                #self.Qc.Snr(pinhole_loc['snr']), # TODO fix, contains NaN value, which crashes cpl.
                 # FixMe: compute the chopper offsets; None marks a parameter that is not available yet
                 self.Qc.OffX(None),
                 self.Qc.OffY(None),
@@ -171,7 +172,7 @@ class MetisCalChophome(Recipe):
             description="Name of the method used to combine the input images",
             cli_alias="stacking.method",
             default="average",
-            alternatives=("add", "average", "median"),
+            alternatives=("average", "median"),
         ),
         ParameterRange(
             name=f"{_name}.halfwindow",
