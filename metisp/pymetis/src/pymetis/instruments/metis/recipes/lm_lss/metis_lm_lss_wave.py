@@ -23,7 +23,7 @@ from cpl.core import Msg
 
 import numpy as np
 
-from pymetis.engine.core.parameter import ParameterList, ParameterEnum
+from pymetis.engine.core.parameter import ParameterList, ParameterEnum, ParameterValue, ParameterRange
 from pymetis.engine.core.functions.dummy import create_dummy_table, create_dummy_header
 from pymetis.engine.dataitems import DataItem, Hdu, PipelineProductSet
 from pymetis.engine.qc import QcParameterSet, QcParameter
@@ -45,12 +45,20 @@ from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab import DarkImageProcessor
 from pymetis.instruments.metis import dataitems
 
-# Fallback wavelength coverage in microns.
+# Fallback wavelength coverage in microns. -- still probably not correct....
 # I have got these by following the rectification scopesim tutorial, and 
 # getting the first and last element in the "lam" array 
-FALLBACK_WAVELENGTH_START = 2.9
-FALLBACK_WAVELENGTH_END = 4.1997651
+FALLBACK_WAVELENGTH_START = 4.1997651
+FALLBACK_WAVELENGTH_END = 2.9
 
+FALLBACK_WAVELENGTH_END = 2.79
+FALLBACK_WAVELENGTH_START = 4.39
+
+#FALLBACK_WAVELENGTH_START = 5.47 
+#FALLBACK_WAVELENGTH_END = 4.29
+
+#FALLBACK_WAVELENGTH_START = 5.2
+#FALLBACK_WAVELENGTH_END = 4.5
 
 class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, MetisRecipeImpl):
     class InputSet(DarkImageProcessor.InputSet):
@@ -65,12 +73,12 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
 
         raw: RawInput
         wcu_off: WcuOffInput
-        bad_pix_map: BadPixMapInput
+        #bad_pix_map: BadPixMapInput
         linearity: LinearityInput
         gain_map: GainMapInput
         persistence_map: PersistenceMapInput
         master_dark: MasterDarkInput
-        lss_trace: LssTraceInput
+        trace_table: LssTraceInput
         laser_table: LaserTableInput
 
     class ProductSet(PipelineProductSet):
@@ -118,6 +126,15 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
             _description_template = "Flux level of the interorder background"
             _comment = None
 
+
+    def _raw_header(self) -> cpl.core.PropertyList:
+        """Primary header of the first raw frame, cached for keyword lookups."""
+        if getattr(self, '_header_cache', None) is None:
+            self._header_cache = cpl.core.PropertyList.load(
+                self.inputset.raw.frameset[0].file, 0,
+            )
+        return self._header_cache
+    
     def _laser_wavelengths(self) -> list[float]:
         """
         Wavelengths of the WCU laser lines expected in the frame, in microns.
@@ -213,7 +230,7 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
                    name=det)
 
 
-    def _slice_heights(self, traces: list, nrow: int) -> list[float]:
+    def _slit_height(self, traces: list) -> list[float]:
         """
         Cross-dispersion extent to extract for each slice, in pixels.
 
@@ -236,44 +253,20 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
         """
         measured = [t for t in traces if t.has_edges]
         broadening = float(self.parameters[f"{self.name}.slices.broadening"].value)
-        spacings = self._slice_spacings(traces, nrow)
 
-        def broadened(trace, spacing: float) -> float:
+        def broadened(trace) -> float:
             """Measured extent, widened to catch the wings but not the neighbour."""
             mid = 0.5 * (trace.column_range[0] + trace.column_range[1])
             extent = float(trace.height_at_x(mid)) * (1.0 + broadening)
-            return min(extent, spacing)
+            return extent
 
         if len(measured) == len(traces):
-            heights = [broadened(t, s) for t, s in zip(traces, spacings)]
+            heights = [broadened(t) for t in traces]
             Msg.info(self.__class__.__qualname__,
                      f"Using the measured slice extent from the distortion table for all "
                      f"{len(traces)} slices, broadened by {broadening:.0%} to "
                      f"a median of {float(np.median(heights)):.1f} px")
             return heights
-
-        # TODO: This fallback can likely be dropped in future - slit extent is always measured
-        fill_factor = float(self.parameters[f"{self.name}.slices.fill_factor"].value)
-        if measured:
-            Msg.warning(self.__class__.__qualname__,
-                        f"Only {len(measured)} of {len(traces)} slices carry a measured "
-                        f"extent; falling back to the slice spacing scaled by "
-                        f"fill_factor={fill_factor} for the rest")
-        else:
-            Msg.info(self.__class__.__qualname__,
-                     f"The distortion table carries no measured slice extent, so the "
-                     f"spacing scaled by fill_factor={fill_factor} is used instead")
-
-        heights = []
-        for t, spacing in zip(traces, spacings):
-            if t.has_edges:
-                heights.append(broadened(t, spacing))
-            else:
-                # fill_factor already shrinks the spacing deliberately, so broadening it
-                # again would just undo that
-                heights.append(fill_factor * (t.height if t.height else nrow / len(traces)))
-
-        return heights
 
 
     # TODO - change to LSS version
@@ -339,12 +332,13 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
         raw_images = self.inputset.raw.use().load_data(extension=rf'DET{det}.DATA')
         combined_image = combine_images(raw_images, method)
         image = combined_image.as_array()
+        image = image.T
         nrow, ncol = image.shape
         
         # The distortion table gives the slice mid-lines and their
         # illuminated extent.
-        distortion_table = self.inputset.distortion_table.load_data(extension=det)
-        traces = traces_from_table(distortion_table)
+        trace_table = self.inputset.trace_table.load_data(extension='SLIT')
+        traces = traces_from_table(trace_table)
 
         if not traces:
             Msg.warning(self.__class__.__qualname__,
@@ -354,8 +348,10 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
                     'solutions': [], 'lines': []}
 
         approximate = self._approximate_solution(det, ncol)
+        print("!!!!!!!!!!!!!!!!!!!!!!!!!!!")
+        print(approximate)
 
-        heights = self._slice_heights(traces, nrow)
+        heights = self._slit_height(traces)
 
         solutions = [
             solve_slice(image, trace,
@@ -379,17 +375,17 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
 
         wavelength_map = build_wavelength_map((nrow, ncol), solutions, heights)
 
+        sol = solutions_to_table(solutions)
+
         output = {
             'HDU': self._wavelength_hdu(wavelength_map, det),
-            'TABLE': Hdu(create_dummy_header(EXTNAME=det),
-                         solutions_to_table(solutions),
-                         name=det),
+            'TABLE': solutions_to_table(solutions),
             'solutions': solutions,
             'lines': [line for s in solutions for line in s.lines],
         }
         
         primary_header = cpl.core.PropertyList()
-        primary_header.append(self._collect_qc(output))
+        #primary_header.append(self._collect_qc(output))
 
         table = create_dummy_table()
 
@@ -445,13 +441,107 @@ class MetisLmLssWave(Recipe):
     # ++++++++++++++++++ Define parameters ++++++++++++++++++
     # Only dummy values for the time being!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
     # TODO: Implement real parameters
+    # Define the parameters as required by the recipe. Again, this is needed by `pyesorex`.
     parameters = ParameterList([
         ParameterEnum(
-            name=f"{_name}.parameter1",
+            name=f"{_name}.stacking.method",
             context=_name,
-            description="Description of parameter 1",
-            default="value1",
-            alternatives=("value2", "value1"),
+            description="Name of the method used to combine the input images",
+            default="average",
+            alternatives=("average", "median", "sigclip"),
+        ),
+        ParameterValue(
+            name=f"{_name}.lines.wavelengths",
+            context=_name,
+            description="Comma-separated wavelengths of the expected WCU laser lines, "
+                        "in microns. Used only when the frame header carries no laser "
+                        "wavelength keywords. Defaults to the three METIS WCU lasers, "
+                        "the middle one being the tuneable QCL",
+            default="4.7, 4.71, 4.72, 4.73, 4.74, 4.75, 4.76",
+        ),
+        ParameterValue(
+            name=f"{_name}.lines.match_tolerance",
+            context=_name,
+            description="Largest wavelength difference, in microns, allowed when "
+                        "matching a measured line to an expected laser wavelength",
+            default=0.004,
+        ),
+        ParameterValue(
+            name=f"{_name}.lines.smoothing",
+            context=_name,
+            description="Standard deviation, in pixels, of the Gaussian smoothing "
+                        "applied before line detection. Larger values reach fainter "
+                        "lines at the cost of blending close ones",
+            default=0.1,
+        ),
+        ParameterValue(
+            name=f"{_name}.lines.min_snr",
+            context=_name,
+            description="Minimum line peak height in units of the noise standard "
+                        "deviation. Zero disables the test",
+            default=5.0,
+        ),
+        ParameterRange(
+            name=f"{_name}.solution.degree_dispersion",
+            context=_name,
+            description="Polynomial degree of the wavelength solution along the "
+                        "dispersion direction. Reduced automatically when too few "
+                        "distinct wavelengths are identified to constrain it",
+            default=2,
+            min=1,
+            max=5,
+        ),
+        ParameterRange(
+            name=f"{_name}.solution.degree_spatial",
+            context=_name,
+            description="Polynomial degree of the wavelength solution across the slice. "
+                        "A degree of 1 captures a linear line tilt",
+            default=1,
+            min=0,
+            max=2,
+        ),
+        ParameterRange(
+            name=f"{_name}.solution.offsets",
+            context=_name,
+            description="Number of cross-dispersion positions at which each slice is "
+                        "sampled. Limits the achievable spatial degree to one less",
+            default=3,
+            min=1,
+            max=25,
+        ),
+        ParameterRange(
+            name=f"{_name}.slices.fill_factor",
+            context=_name,
+            description="Illuminated fraction of the spacing between neighbouring "
+                        "slices. Only used as a fallback, for distortion tables written "
+                        "before the measured slice edges were added to them; where those "
+                        "edges are present the extent is read from the table instead. "
+                        "The default reproduces the 114 pixel slice height of the METIS "
+                        "IFU simulated data",
+            default=0.9,
+            min=0.1,
+            max=1.0,
+        ),
+        ParameterRange(
+            name=f"{_name}.slices.broadening",
+            context=_name,
+            description="Fraction by which to widen the measured slice extent when "
+                        "painting the wavelength map. The measurement is a width at half "
+                        "maximum, so the slice still carries signal beyond it, and a "
+                        "pixel with no wavelength is one metis_ifu_rsrf cannot use. "
+                        "Capped at the distance to the neighbouring slice. Ignored where "
+                        "the extent came from slices.fill_factor instead",
+            default=0.05,
+            min=0.0,
+            max=1.0,
+        ),
+        ParameterValue(
+            name=f"{_name}.dispersion.width",
+            context=_name,
+            description="Instantaneous wavelength coverage of one detector, in microns, "
+                        "used with the grating central wavelength to build the "
+                        "approximate dispersion model",
+            default=0.036,
         ),
     ])
     # Only dummy values for the time being!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
