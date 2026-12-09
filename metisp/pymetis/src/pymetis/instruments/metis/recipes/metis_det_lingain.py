@@ -528,10 +528,15 @@ class MetisDetLinGainImpl(RawImageProcessor, MetisRecipeImpl):
        
         gain_table = cpl.core.Table(input=np.rec.fromarrays(np.array([[gainval], [gain_err]]),
                                                             names=["gain", "gain_err"]))
+        for i in range(self.fitdegree +1):
+            linearity_vec[i,:,:][~sel_mask]=0 # null all parameter values outside in masked area
+            err_linearity_vec[i,:,:][~sel_mask]=0 # same for error
+        linearity_vec[-1,:,:][~sel_mask]=1 # set the constant of the correction to 1 (all pixels in the masked area are given correction '1')
+        bpm_vec[~sel_mask]=(1 << 16) # flag the outer pixels as "EDGE"
 
         linearity_image = cpl.core.ImageList([cpl.core.Image(data=linearity_vec[i, :, :]) for i in range(self.fitdegree + 1)])
         err_linearity_image = cpl.core.ImageList([cpl.core.Image(data=err_linearity_vec[i, :, :]) for i in range(self.fitdegree + 1)])
-        dq_linearity_image = cpl.core.Image(data=np.int32(bpm_vec)) # had to cast to integer, boolean gave CPL error
+        dq_linearity_image = cpl.core.Image(data=np.int32(bpm_vec)) # had to cast to integer
        
         return {
             'gain_map': Hdu(header_gain, gain_table, name=rf'{det_prefix}.SCI'),
@@ -615,7 +620,7 @@ class MetisDetLinGain(Recipe):
     The noise on the gain is derived by resampling with replacement.
     The linearity is determined following the CRIRES approach where for every pixel the flux rate
     (ADU/s; including dark current) is calculated and the weighted average of the flux rate
-    at the lowest (most linear) fluxes are taken as the true ADU/s flux rate
+    at the lowest (most linear, below 'truelimit') fluxes are taken as the true ADU/s flux rate
     to which all flux rates should be corrected.
     This directly defines a correction factor as a function of flux with
     the most linear fluxes having a correction close to 1.
