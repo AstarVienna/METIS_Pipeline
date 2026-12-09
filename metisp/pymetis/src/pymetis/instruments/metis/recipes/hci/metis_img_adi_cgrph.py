@@ -47,11 +47,11 @@ class MetisImgAdiCgrphImpl(RawImageProcessor, MetisRecipeImpl):
         class RawInput(RawInput):
             Item = dataitems.SciCalibrated
 
-        class ThroughputInput(SinglePipelineInput):
-            Item = dataitems.SciThroughput
+        #class ThroughputInput(SinglePipelineInput): # TODO FIX
+         #   Item = dataitems.SciThroughput
 
         raw: RawInput
-        throughput: ThroughputInput
+        #throughput: ThroughputInput # TODO FIX
 
     class ProductSet(PipelineProductSet):
         SciCalibrated = dataitems.AdiCalibrated
