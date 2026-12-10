@@ -2,7 +2,7 @@ import os
 import logging
 from adari_core.data_libs.master_rawdisp import MasterRawdispReport
 from .metis_utils import MetisSetupInfo, MetisReportMixin
-from .metis_utils import data_ifu_extensions
+from .metis_utils import data_ifu_extensions, data_img_extensions
 
 logger = logging.getLogger(__name__)
 
@@ -14,32 +14,36 @@ class MetisRawdispReport(MetisReportMixin, MasterRawdispReport):
         self.raw_extensions = {}
         ## The content of this dictionary is always: {"SOF_TAG" : "recipe"}
         self.tasks = {
-            "DARK_IFU_RAW": "dark",
+            "DARK_IFU_RAW": "dark_ifu",
+            "DARK_2RG_RAW": "dark_img",
+            "DARK_GEO_RAW": "dark_img",
+            #
+            "IFU_RSRF_RAW": "flat_ifu",
+            "LM_FLAT_TWILIGHT_RAW": "flat",
+            "LM_FLAT_LAMP_RAW": "flat",
+            "N_FLAT_TWILIGHT_RAW": "flat",
+            "N_FLAT_LAMP_RAW": "flat",
             #
         }
-        # For each keyword recipe in self.tasks, select a number of raw frames:
-        # DARK: select the first frame
-        self.select_raw_files = {
-            "DARK_IFU_RAW": [1],
-        }
+        self.select_raw_files = {}
         self.ifu = False
         self.setup_info = MetisSetupInfo
 
     def parse_sof(self):
-        tags = list(self.tasks.keys())
-        raw_count = dict.fromkeys(tags, 0)
+        # we building multiple report sets, so we append multiple reports to file_lists
+        # get a list of tags
 
+        tags = list(self.tasks.keys())
+        added = {}
         file_lists = []
         for filename, catg in self.inputs:
             if catg in tags:
-                if filename is not None:
-                    raw_count[catg] += 1
-                    if raw_count[catg] in self.select_raw_files[catg]:
-                        logger.debug(catg, raw_count[catg], self.select_raw_files[catg])
-                        file_lists.append({"filename": filename})
-                        self.sof_tag.append(catg)
-                        if catg in ["DARK_IFU_RAW"]:
-                            self.ifu = True
+                if filename is not None and catg not in added:
+                    file_lists.append({"filename": filename})
+                    added[catg] = self.tasks[catg]
+                    self.sof_tag.append(catg)
+                    if catg in ["DARK_IFU_RAW", "IFU_RSRF_RAW"]:
+                        self.ifu = True
         return file_lists
 
     def get_extensions(self):
@@ -54,6 +58,8 @@ class MetisRawdispReport(MetisReportMixin, MasterRawdispReport):
         new_sof_tag = []
         if self.ifu:
             self.raw_extensions = {c: c for c in data_ifu_extensions}
+        else:
+            self.raw_extensions = {c: c for c in data_img_extensions}
         for i, filedict in enumerate(self.hdus):
             hdul = filedict["filename"]
             all_hdu_names = [hdu.name for hdu in hdul]

@@ -1,4 +1,4 @@
-from edps import SCIENCE
+from edps import SCIENCE, ReportInput
 from edps import task
 from .metis_classification import (
     flux_tab_class,
@@ -34,11 +34,14 @@ from .metis_task_functions import setup_lingain_job
 lm_img_lingain_task = (task('metis_lm_img_lingain')
                 .with_main_input(detlin_2rg_raw)
                 .with_recipe("metis_det_lingain")
+                .with_report("metis_detmon", ReportInput.RECIPE_INPUTS_OUTPUTS)
                 .with_job_processing(setup_lingain_job)
                 .build())
 
 lm_img_dark_task = (task('metis_lm_img_dark')
             .with_main_input(dark_2rg_raw)
+            .with_report("metis_rawdisp", ReportInput.RECIPE_INPUTS)
+            .with_report("metis_master_dark", ReportInput.RECIPE_INPUTS_OUTPUTS)
             .with_associated_input(lm_img_lingain_task, [linearity_h2rg_class, gain_map_h2rg_class])
             .with_associated_input(persistence_map)
             .with_recipe("metis_det_dark")
@@ -46,6 +49,8 @@ lm_img_dark_task = (task('metis_lm_img_dark')
 
 lm_img_flat_twilight_task = (task("metis_lm_img_flat_twilight")
              .with_main_input(lm_flat_twilight_raw)
+             .with_report("metis_rawdisp", ReportInput.RECIPE_INPUTS)
+             .with_report("metis_img_flat", ReportInput.RECIPE_INPUTS_OUTPUTS)
              .with_associated_input(lm_img_dark_task, [master_dark_2rg_class])
              .with_associated_input(lm_img_lingain_task, [linearity_h2rg_class, gain_map_h2rg_class])
              .with_associated_input(persistence_map)
@@ -54,6 +59,8 @@ lm_img_flat_twilight_task = (task("metis_lm_img_flat_twilight")
 
 lm_img_flat_lamp_task = (task("metis_lm_img_flat_lamp")
              .with_main_input(lm_flat_lamp_raw)
+             .with_report("metis_rawdisp", ReportInput.RECIPE_INPUTS)
+             .with_report("metis_img_flat", ReportInput.RECIPE_INPUTS_OUTPUTS)
              .with_associated_input(lm_img_dark_task, [master_dark_2rg_class])
              .with_associated_input(lm_img_lingain_task, [linearity_h2rg_class, gain_map_h2rg_class])
              .with_associated_input(persistence_map)
@@ -117,6 +124,7 @@ lm_img_background_std_task = (task('metis_lm_img_background_std')
 
 lm_img_standard_flux_task = (task('metis_lm_img_standard_flux')
                     .with_recipe('metis_lm_img_std_process')
+                    .with_report("metis_img_std_star", ReportInput.RECIPE_INPUTS_OUTPUTS)
                     .with_main_input(lm_img_background_std_task, [lm_std_bkg_subtracted_class])
                     .with_associated_input(fluxstd_catalog)
                     .with_meta_targets([SCIENCE])

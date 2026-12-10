@@ -1,4 +1,4 @@
-from edps import SCIENCE
+from edps import SCIENCE, ReportInput
 from edps import task
 from .metis_classification import (
     flux_tab_class,
@@ -29,12 +29,15 @@ from .metis_task_functions import setup_lingain_job
 
 n_img_lingain_task = (task('metis_n_img_lingain')
                 .with_recipe("metis_det_lingain")
+                .with_report("metis_detmon", ReportInput.RECIPE_INPUTS_OUTPUTS)
                 .with_main_input(detlin_geo_raw)
                 .with_job_processing(setup_lingain_job)
                 .build())
 
 n_img_dark_task = (task('metis_n_img_dark')
             .with_main_input(dark_geo_raw)
+            .with_report("metis_rawdisp", ReportInput.RECIPE_INPUTS)
+            .with_report("metis_master_dark", ReportInput.RECIPE_INPUTS_OUTPUTS)
             .with_associated_input(n_img_lingain_task, [linearity_geo_class, gain_map_geo_class])
             .with_associated_input(persistence_map)
             .with_recipe("metis_det_dark")
@@ -42,6 +45,8 @@ n_img_dark_task = (task('metis_n_img_dark')
 
 n_img_flat_lamp_task = (task("metis_n_img_flat_lamp")
              .with_main_input(n_flat_lamp_raw)
+             .with_report("metis_rawdisp", ReportInput.RECIPE_INPUTS)
+             .with_report("metis_img_flat", ReportInput.RECIPE_INPUTS_OUTPUTS)
              .with_associated_input(n_img_dark_task, [master_dark_geo_class])
              .with_associated_input(n_img_lingain_task, [linearity_geo_class, gain_map_geo_class])
              .with_associated_input(persistence_map)
@@ -51,6 +56,8 @@ n_img_flat_lamp_task = (task("metis_n_img_flat_lamp")
 
 n_img_flat_twilight_task = (task("metis_n_img_flat_twilight")
              .with_main_input(n_flat_twilight_raw)
+             .with_report("metis_rawdisp", ReportInput.RECIPE_INPUTS)
+             .with_report("metis_img_flat", ReportInput.RECIPE_INPUTS_OUTPUTS)
              .with_associated_input(n_img_dark_task, [master_dark_geo_class])
              .with_associated_input(n_img_lingain_task, [linearity_geo_class, gain_map_geo_class])
              .with_associated_input(persistence_map)
@@ -89,6 +96,7 @@ n_img_chopnod_std_task = (task('metis_n_img_chopnod_std')
 
 n_img_standard_flux_task = (task('metis_n_img_standard_flux')
                     .with_recipe('metis_n_img_std_process')
+                    .with_report("metis_img_std_star", ReportInput.RECIPE_INPUTS_OUTPUTS)
                     .with_main_input(n_img_chopnod_std_task, [n_std_bkg_subtracted_class])
                     .with_associated_input(fluxstd_catalog)
                     .with_meta_targets([SCIENCE])

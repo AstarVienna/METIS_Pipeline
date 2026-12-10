@@ -4,6 +4,7 @@ from adari_core.plots.panel import Panel
 from adari_core.plots.text import TextPlot
 from .metis_utils import MetisSetupInfo, MetisReportMixin
 from .metis_utils import det_ifu_extensions, sci_ifu_extensions
+from .metis_utils import det_img_extensions, sci_img_extensions
 import os
 
 
@@ -23,6 +24,8 @@ class MetisMasterDarkReport(MetisReportMixin, MasterDarkBiasReport):
             if catg == "MASTER_DARK_IFU":
                 master_dark = filename
                 self.ifu = True
+            elif catg == "MASTER_DARK_2RG" or catg == "MASTER_DARK_GEO":
+                master_dark = filename
         file_lists = []
         if master_dark is not None:
             file_lists.append(
@@ -33,6 +36,9 @@ class MetisMasterDarkReport(MetisReportMixin, MasterDarkBiasReport):
         if self.ifu:
             self.data_extensions = sci_ifu_extensions
             self.det_extensions = det_ifu_extensions
+        else:
+            self.data_extensions = sci_img_extensions
+            self.det_extensions = det_img_extensions
         return file_lists
 
     def generate_panels(self, **kwargs):
@@ -68,7 +74,10 @@ class MetisMasterDarkReport(MetisReportMixin, MasterDarkBiasReport):
                 panel.assign_plot(t1, 0, 0, xext=2)
 
                 t2 = TextPlot(columns=1, v_space=vspace, xext=1)
-                self.metadata = MetisSetupInfo.dark(master_im)
+                if self.ifu:
+                    self.metadata = MetisSetupInfo.dark_ifu(master_im)
+                else:
+                    self.metadata = MetisSetupInfo.dark_img(master_im)
                 col2 = self.metadata
                 t2.add_data(col2)
                 panel.assign_plot(t2, 2, 0, xext=1)
@@ -114,31 +123,32 @@ class MetisMasterDarkReport(MetisReportMixin, MasterDarkBiasReport):
             panels = {**panels, **new_panels, **extra_panels}
 
         # Generate the multi-extension panels
-        img_kw_list = [
-            {
-                "title": det,
-                # "v_clip": self.im_clipping,
-                # "v_clip_kwargs": self.im_clipping_kwargs,
-            }
-            for det in self.det_extensions
-        ]
+        if self.ifu:
+            img_kw_list = [
+                {
+                    "title": det,
+                    # "v_clip": self.im_clipping,
+                    # "v_clip_kwargs": self.im_clipping_kwargs,
+                }
+                for det in self.det_extensions
+            ]
 
-        new_panels = self.generate_multi_extension_panels(img_kw_list=img_kw_list)
-        for i, (panel, panel_descr) in enumerate(new_panels.items()):
-            hdul = self.hdus[i][self.image_category]
-            setup = str(hdul["PRIMARY"].header.get("HIERARCH ESO INS MODE", "N/A"))
-            panel_descr["report_name"] = "{}_{}_multi".format(
-                self.name,
-                setup.lower(),
-            )
-            panel_descr["report_description"] = f"{self.name} Panel - {os.path.basename(hdul.filename())}, "
+            new_panels = self.generate_multi_extension_panels(img_kw_list=img_kw_list)
+            for i, (panel, panel_descr) in enumerate(new_panels.items()):
+                hdul = self.hdus[i][self.image_category]
+                setup = str(hdul["PRIMARY"].header.get("HIERARCH ESO INS MODE", "N/A"))
+                panel_descr["report_name"] = "{}_{}_multi".format(
+                    self.name,
+                    setup.lower(),
+                )
+                panel_descr["report_description"] = f"{self.name} Panel - {os.path.basename(hdul.filename())}, "
 
-            self.metadata = MetisSetupInfo.dark(self.hdus[0]["master_im"])
-            text = TextPlot(columns=1, v_space=0.3)
-            text.add_data(self.metadata)
-            panel.assign_plot(text, 2, 0, xext=1)
+                self.metadata = MetisSetupInfo.dark_ifu(self.hdus[0]["master_im"])
+                text = TextPlot(columns=1, v_space=0.3)
+                text.add_data(self.metadata)
+                panel.assign_plot(text, 2, 0, xext=1)
 
-        panels = {**panels, **new_panels}
+            panels = {**panels, **new_panels}
 
         return panels
 
