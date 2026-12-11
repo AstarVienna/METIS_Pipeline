@@ -20,12 +20,11 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 from abc import ABC
 
 import hdrl
-from cpl.core import Msg, Image
-
-from pymetis.drl.noise import estimate_noise
+from cpl.core import Msg
+import cpl
 from pymetis.instruments.metis.inputs.common import MasterDarkInput
 from pymetis.instruments.metis.recipes.prefab.rawimage import RawImageProcessor
-
+from hdrl.core import Image as HdrlImage
 
 class DarkImageProcessor(RawImageProcessor, ABC):
     """
@@ -61,13 +60,22 @@ class DarkImageProcessor(RawImageProcessor, ABC):
         # Or maybe have two functions:
         # - _subtract_single_dark for a single detector
         # - _subtract_darks for all detectors that calls the single one for each of them
-        master_dark: Image = self.inputset.master_dark.load_data('DET1.SCI')
 
-        # a hack until I get the reading of 3 extension images handled TODO
-        
-        master_dark_hdrl = estimate_noise(master_dark, 0)
+        #master_dark: Image = self.inputset.master_dark.load_data('DET1.SCI')
+        master_dark_sci = self.inputset.master_dark.load_data(extension='DET1.SCI') # this is a CplImage
+        master_dark_err = self.inputset.master_dark.load_data(extension='DET1.ERR') # this is a CplImage
+        master_dark_dq = self.inputset.master_dark.load_data(extension='DET1.DQ') # this is a CplImage
+        master_dark_hdrl = HdrlImage(master_dark_sci, master_dark_err) # this is an HdrlImage
+
+        master_dark_bpm_bool = cpl.core.Mask((master_dark_dq.as_array().astype("int32") & ~(1 << 16)).astype(bool)) # all bad pixels excluding the edge pixels
+#        master_dark_edge_bool = cpl.core.Mask((master_dark_dq.as_array().astype("int32") & (1 << 16)).astype(bool)) # only the edge pixels
+        master_dark_bpm = cpl.core.Mask(master_dark_bpm_bool) # this is too simple. some pixels are really bad, others can still be used
+        master_dark_hdrl.reject_from_mask(master_dark_bpm)
+        for i,_ in enumerate(images):
+            images[i].reject_from_mask(master_dark_bpm)
 
         Msg.info(self.__class__.__qualname__,
                  "Subtracting the master dark from raw images")
+        #EI_rawimage.image.sub_image(EI_masterdark.image)
         images.sub_image(master_dark_hdrl)
         return images
