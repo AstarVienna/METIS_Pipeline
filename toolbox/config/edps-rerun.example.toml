@@ -1,6 +1,10 @@
 # Configuration of toolbox/edps_rerun.py. Copy to ~/.config/edps-rerun.toml and adapt.
 
-input = "~/data/some-night"             # directory with the raw data (override with -i)
+input = "local"                         # the default input: a name from [inputs] below, or a directory
 workflow = "metis.metis_wkf"            # override with -w
 instruments = ["METIS"]                 # the directories EDPS creates under its base_dir;
                                         # anything else in there makes the script refuse to clean
+
+[inputs]                                # named directories with raw data; choose one with -i NAME
+local = "~/simulations/output/ESO"      # e.g. the output of a local run of the simulations
+remote = "~/data/downloaded"            # e.g. simulated data downloaded from a server

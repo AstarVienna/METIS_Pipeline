@@ -21,8 +21,10 @@ run the workflow again on the input directory, and summarise the result.
 
 What is deleted is exactly `db.json` and the instrument directories directly inside the
 `base_dir` of ~/.edps/application.properties, and only if that directory looks like an EDPS
-data directory and nothing else. The rules are in `base_directory` and `verify_target`;
-`test_edps_rerun.py` next to this file exercises them (`--self-test` runs it).
+data directory and nothing else. If PYESOREX_OUTPUT_DIR is a directory directly inside
+`base_dir` and holds nothing but files, the products there are deleted with the rest. The rules
+are in `base_directory`, `products_entry` and `verify_target`; `test_edps_rerun.py` next to
+this file exercises them (`--self-test` runs it).
 
 Nothing about a particular machine or project is written in this file. It comes from
 
@@ -31,9 +33,15 @@ Nothing about a particular machine or project is written in this file. It comes 
 - the EDPS configuration, ~/.edps/application.properties: base_dir, host, port;
 - this script's own configuration, $XDG_CONFIG_HOME/edps-rerun.toml (~/.config/edps-rerun.toml):
 
-      input = "~/data/some-night"           # directory with the raw data; or -i
+      input = "local"                       # the default: a name from [inputs], or a directory
       workflow = "instrument.some_wkf"      # or -w
       instruments = ["INSTRUMENT"]          # the directories EDPS creates under base_dir
+
+      [inputs]                              # any number of named input directories, for -i NAME
+      local = "~/simulations/output"
+      remote = "~/data/downloaded"
+
+  `-i` takes one of these names or any directory, and overrides `input`.
 
 Standard library only: it runs with whatever Python 3.11+ is first on the PATH, typically the
 one of the activated environment that also holds `edps`, and needs nothing installed.
@@ -160,6 +168,34 @@ def base_directory(configured: str, homes: list[Path], protected: list[Path],
         raise Refusal(f"refusing to clean {base}: unexpected entry {entry.name!r} "
                       f"(expected only {DATABASE} and the directories {', '.join(instruments)})")
     return base
+
+
+def products_entry(output: Path | None, configured: str) -> str | None:
+    """
+    The name of the products directory (PYESOREX_OUTPUT_DIR) if it is an entry directly inside
+    the EDPS data directory, where it is cleaned like an instrument directory; None if the
+    products go elsewhere. Anything deeper inside the data directory is not accepted here and is
+    refused later as an overlap.
+    """
+    if output is None or not os.path.isabs(configured) or not output.is_absolute():
+        return None
+    base, output = Path(configured).resolve(), output.resolve()
+    if output.parent != base or output == base or output.name == DATABASE:
+        return None
+    return output.name
+
+
+def check_products(directory: Path) -> None:
+    """
+    A products directory inside the data directory is deleted only if it is what pyesorex makes
+    of it: a real directory with nothing but files in it.
+    """
+    if directory.is_symlink() or not directory.exists():
+        return                      # a link is refused by `base_directory`; nothing there is fine
+    for entry in directory.iterdir():
+        if entry.is_symlink() or not entry.is_file():
+            raise Refusal(f"refusing to clean {directory}: {entry.name!r} is not a plain file, "
+                          f"so this is not only a directory of pyesorex products")
 
 
 def deletion_targets(base: Path, instruments: tuple[str, ...]) -> list[Path]:
@@ -310,10 +346,13 @@ class Settings:
 
         # Without PYESOREX_OUTPUT_DIR the products stay in the job directories under base_dir,
         # which is the only place this script cleans.
+        # `output` is where PYESOREX_OUTPUT_DIR points, whether this run uses it or not: products
+        # of earlier runs may be there, and inside the data directory they are cleaned with it.
+        self.output: Path | None = Path(environ["PYESOREX_OUTPUT_DIR"]) if environ.get("PYESOREX_OUTPUT_DIR") else None
         self.products: Path | None = None
         self.origin["products"] = "job directories"
-        if environ.get("PYESOREX_OUTPUT_DIR") and not products_in_jobs:
-            self.products, self.origin["products"] = Path(environ["PYESOREX_OUTPUT_DIR"]), "PYESOREX_OUTPUT_DIR"
+        if self.output is not None and not products_in_jobs:
+            self.products, self.origin["products"] = self.output, "PYESOREX_OUTPUT_DIR"
 
     def repository(self) -> Path | None:
         """
@@ -351,7 +390,7 @@ class Settings:
             environment["PYESOREX_OUTPUT_DIR"] = f"{self.products}/"
         return environment
 
-    def describe(self, environment: dict) -> None:
+    def describe(self, environment: dict, cleaned: bool = False) -> None:
         def output(*command) -> str:
             try:
                 return subprocess.run(command, env=environment, capture_output=True, text=True,
@@ -373,8 +412,12 @@ class Settings:
             say(f"Products: stay in the {source('products')[len(C.dim) + 1:-len(C.reset) - 1]}, cleaned by the next run")
         else:
             count = sum(1 for _ in self.products.glob("*.fits")) if self.products.is_dir() else 0
-            say(f"Products: {C.path(self.products)} {source('products')}; {C.red}not cleaned by this script{C.reset}"
-                f" ({C.number(count)} FITS files there now; use {C.name('--products-in-jobs')} to keep them with the jobs)")
+            if cleaned:
+                say(f"Products: {C.path(self.products)} {source('products')}; inside the EDPS data directory, "
+                    f"cleaned with it ({C.number(count)} FITS files there now)")
+            else:
+                say(f"Products: {C.path(self.products)} {source('products')}; {C.red}not cleaned by this script{C.reset}"
+                    f" ({C.number(count)} FITS files there now; use {C.name('--products-in-jobs')} to keep them with the jobs)")
 
 
 def summary(base: Path) -> bool:
@@ -412,13 +455,39 @@ def own_configuration() -> dict:
         raise Refusal(f"cannot read {OWN_CONFIG}: {error}") from None
 
 
+def input_directory(chosen: str | None, own: dict) -> tuple[Path, str]:
+    """
+    The directory with the raw data and how it was named. `chosen` (from -i), else `input` of the
+    configuration, is a name from the `[inputs]` table of the configuration or a directory; a
+    name wins over a directory of the same spelling.
+    """
+    named = own.get("inputs", {})
+    if not isinstance(named, dict) or not all(isinstance(value, str) and value for value in named.values()):
+        raise Refusal(f"`[inputs]` in {OWN_CONFIG} must map names to directories")
+    known = f"known names: {', '.join(sorted(named))}" if named else f"no `[inputs]` are named in {OWN_CONFIG}"
+    default = own.get("input")
+    if default is not None and not (isinstance(default, str) and default):
+        raise Refusal(f"`input` in {OWN_CONFIG} must be a name from `[inputs]` or a directory")
+    choice = chosen or default
+    if not choice:
+        raise Refusal(f"no input directory: give -i NAME or -i DIRECTORY, or set `input` in {OWN_CONFIG} ({known})")
+    name = choice if choice in named else None
+    directory = Path(named[name] if name else choice).expanduser()
+    if not directory.is_dir():
+        if name:
+            raise Refusal(f"input {name!r} is {directory}, which does not exist")
+        raise Refusal(f"input {choice!r} is neither a directory nor a name from `[inputs]` ({known})")
+    return directory, (name or "")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.strip().split("\n\n")[0])
     parser.add_argument("-n", "--dry-run", action="store_true",
                         help="show what would be stopped, deleted and run; change nothing")
     parser.add_argument("-y", "--yes", action="store_true", help="do not ask before deleting")
     parser.add_argument("-w", "--workflow", help=f"default: `workflow` in {OWN_CONFIG}")
-    parser.add_argument("-i", "--input", type=Path, help=f"default: `input` in {OWN_CONFIG}")
+    parser.add_argument("-i", "--input", metavar="NAME|DIRECTORY",
+                        help=f"a name from `[inputs]` in {OWN_CONFIG}, or a directory; default: `input` there")
     parser.add_argument("--products-in-jobs", action="store_true",
                         help="ignore PYESOREX_OUTPUT_DIR: leave the products in the job directories, "
                              "where the next run cleans them up")
@@ -434,11 +503,7 @@ def main() -> int:
     workflow = arguments.workflow or own.get("workflow")
     if not workflow:
         raise Refusal(f"no workflow: give -w, or set `workflow` in {OWN_CONFIG}")
-    if arguments.input is None and not own.get("input"):
-        raise Refusal(f"no input directory: give -i, or set `input` in {OWN_CONFIG}")
-    arguments.input = (arguments.input or Path(str(own["input"]))).expanduser()
-    if not arguments.input.is_dir():
-        raise Refusal(f"input directory {arguments.input} does not exist")
+    arguments.input, input_name = input_directory(arguments.input, own)
     instruments = own.get("instruments")
     if not isinstance(instruments, list) or not instruments \
             or not all(isinstance(name, str) and name and "/" not in name and name not in (".", "..")
@@ -458,15 +523,23 @@ def main() -> int:
 
     # Never clean the pipeline checkout, the recipes, or the input data.
     protected = [path for path in (settings.repository(), settings.plugins, arguments.input) if path is not None]
-    base = base_directory(configured, homes, protected, instruments)
-    if settings.products is not None and base is not None \
-            and (holds(base, [settings.products.resolve()]) or settings.products.resolve().is_relative_to(base)):
-        raise Refusal(f"PYESOREX_OUTPUT_DIR ({settings.products}) overlaps with the EDPS data directory {base}")
+    # A products directory directly inside the data directory is one more entry EDPS (pyesorex)
+    # made there: accepted, and deleted, under its name like an instrument directory.
+    inside = products_entry(settings.output, configured)
+    entries = instruments if inside is None or inside in instruments else (*instruments, inside)
+    base = base_directory(configured, homes, protected, entries)
+    if base is not None and inside is not None:
+        check_products(base / inside)
+    if settings.output is not None and base is not None and inside is None \
+            and (holds(base, [settings.output.resolve()]) or settings.output.resolve().is_relative_to(base)):
+        raise Refusal(f"PYESOREX_OUTPUT_DIR ({settings.output}) overlaps with the EDPS data directory {base}: "
+                      f"it may be a directory directly inside it, or anywhere outside")
     environment = settings.environment(dict(os.environ))
 
     files = sum(1 for _ in arguments.input.rglob("*.fits"))
-    say(f"Workflow {C.name(workflow)} on {C.path(arguments.input)} ({C.number(files)} FITS files)")
-    settings.describe(environment)
+    label = f"{C.name(input_name)} = " if input_name else ""
+    say(f"Workflow {C.name(workflow)} on {label}{C.path(arguments.input)} ({C.number(files)} FITS files)")
+    settings.describe(environment, cleaned=inside is not None)
 
     if port_in_use(host, port) and not server_pids():
         raise Refusal(f"port {port} is in use by something that is not your EDPS server")
@@ -475,7 +548,7 @@ def main() -> int:
     if base is None:
         say(f"{C.path(configured)} does not exist yet, nothing to delete")
     else:
-        targets = deletion_targets(base, instruments)
+        targets = deletion_targets(base, entries)
         if not targets:
             say(f"{C.path(base)} is already empty")
         else:
@@ -486,14 +559,14 @@ def main() -> int:
                 print(f"   {C.path(target)}")
             if dry:
                 for target in targets:
-                    verify_target(target, base, homes, instruments)
+                    verify_target(target, base, homes, entries)
                 print(f"   {C.dim}[dry run]{C.reset} nothing deleted")
             else:
                 if not arguments.yes:
                     answer = input(f"   {C.bold}Delete these? [y/N]{C.reset} ")
                     if answer.strip().lower() != "y":
                         raise Refusal("not deleted; nothing was run")
-                delete(targets, base, homes, instruments)
+                delete(targets, base, homes, entries)
 
     say("Running EDPS")
     command = ["edps", "-w", workflow, "-i", str(arguments.input)]
@@ -504,7 +577,7 @@ def main() -> int:
     status = subprocess.run(command, env=environment, cwd=settings.project, check=False).returncode
     if status != 0:
         say(f"{C.red}edps exited with status {status}{C.reset}")
-    base = base_directory(configured, homes, protected, instruments)
+    base = base_directory(configured, homes, protected, entries)
     complete = summary(base) if base is not None else False
     return status if status != 0 else (0 if complete else 1)
 

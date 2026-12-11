@@ -32,8 +32,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from edps_rerun import (DATABASE, Refusal, Settings, base_directory, delete, deletion_targets,   # noqa: E402
-                        home_directories, verify_target)
+from edps_rerun import (DATABASE, Refusal, Settings, base_directory, check_products, delete,     # noqa: E402
+                        deletion_targets, home_directories, input_directory, products_entry, verify_target)
 
 
 class DeletionRules(unittest.TestCase):
@@ -153,6 +153,38 @@ class DeletionRules(unittest.TestCase):
         (self.data / "GAMMA").mkdir()
         self.refused(self.data, "unexpected entry 'GAMMA'")
 
+    def test_a_products_directory_directly_inside_is_cleaned_with_the_rest(self):
+        output = self.data / "output"
+        output.mkdir()
+        (output / "PRODUCT.fits").write_text("")
+        self.refused(self.data, "unexpected entry 'output'")            # not without being named
+        name = products_entry(output, str(self.data))
+        self.assertEqual(name, "output")
+        entries = (*self.instruments, name)
+        base = base_directory(str(self.data), self.homes, self.protected, entries)
+        check_products(base / name)
+        delete(deletion_targets(base, entries), base, self.homes, entries)
+        self.assertEqual(list(self.data.iterdir()), [])
+
+    def test_products_anywhere_else_are_not_an_entry_of_the_data_directory(self):
+        for output in (self.data, self.data / "ALPHA" / "output", self.home / "products", self.data / DATABASE):
+            self.assertIsNone(products_entry(output, str(self.data)))
+        self.assertIsNone(products_entry(None, str(self.data)))
+        self.assertIsNone(products_entry(Path("output"), str(self.data)))
+        (self.home / "products").mkdir()
+        (self.data / "output").symlink_to(self.home / "products")       # a link out of the data directory
+        self.assertIsNone(products_entry(self.data / "output", str(self.data)))
+
+    def test_a_products_directory_with_more_than_files_is_refused(self):
+        output = self.data / "output"
+        (output / "mine").mkdir(parents=True)
+        with self.assertRaisesRegex(Refusal, "'mine' is not a plain file"):
+            check_products(output)
+        (output / "mine").rmdir()
+        (output / "link.fits").symlink_to(self.home / "precious.txt")
+        with self.assertRaisesRegex(Refusal, "'link.fits' is not a plain file"):
+            check_products(output)
+
     def test_an_unusable_home_stops_everything(self):
         saved = os.environ.get("HOME")
         try:
@@ -165,6 +197,46 @@ class DeletionRules(unittest.TestCase):
                 os.environ.pop("HOME", None)
             else:
                 os.environ["HOME"] = saved
+
+
+class InputDirectory(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        root = Path(self.directory.name).resolve()
+        self.local, self.remote = root / "local-data", root / "remote-data"
+        self.local.mkdir()
+        self.remote.mkdir()
+        self.own = {"input": "local", "inputs": {"local": str(self.local), "remote": str(self.remote)}}
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def test_the_default_is_the_configured_input(self):
+        self.assertEqual(input_directory(None, self.own), (self.local, "local"))
+
+    def test_a_name_on_the_command_line_overrides_it(self):
+        self.assertEqual(input_directory("remote", self.own), (self.remote, "remote"))
+
+    def test_any_directory_can_be_given_instead_of_a_name(self):
+        self.assertEqual(input_directory(str(self.remote), self.own), (self.remote, ""))
+        self.assertEqual(input_directory(None, {"input": str(self.local)}), (self.local, ""))
+
+    def test_an_unknown_name_lists_the_known_ones(self):
+        with self.assertRaisesRegex(Refusal, "known names: local, remote"):
+            input_directory("nowhere", self.own)
+
+    def test_a_named_directory_that_is_missing_is_reported_by_name(self):
+        self.remote.rmdir()
+        with self.assertRaisesRegex(Refusal, "input 'remote' is .*remote-data, which does not exist"):
+            input_directory("remote", self.own)
+
+    def test_nothing_chosen_is_an_error(self):
+        with self.assertRaisesRegex(Refusal, "no input directory"):
+            input_directory(None, {"inputs": self.own["inputs"]})
+
+    def test_a_malformed_table_is_refused(self):
+        with self.assertRaisesRegex(Refusal, "must map names to directories"):
+            input_directory("local", {"inputs": {"local": 3}})
 
 
 class EnvironmentSettings(unittest.TestCase):
@@ -213,6 +285,7 @@ class EnvironmentSettings(unittest.TestCase):
         self.assertEqual(Settings(environ).products, Path("/somewhere"))
         settings = Settings(environ, products_in_jobs=True)
         self.assertIsNone(settings.products)
+        self.assertEqual(settings.output, Path("/somewhere"))       # still known, for cleaning
         self.assertNotIn("PYESOREX_OUTPUT_DIR", settings.environment(environ))
 
 
