@@ -5,6 +5,7 @@ from . import metis_ifu_distortion
 from . import metis_img_flat
 from . import metis_img_std_star
 from . import metis_ifu_flat
+from . import metis_ifu_wavecal
 
 __all__ = [
     metis_master_dark,
@@ -14,4 +15,5 @@ __all__ = [
     metis_img_flat,
     metis_img_std_star,
     metis_ifu_flat,
+    metis_ifu_wavecal,
 ]
