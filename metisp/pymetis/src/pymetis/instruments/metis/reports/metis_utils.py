@@ -82,3 +82,8 @@ class MetisSetupInfo(object):
     def img(hdul):
         metadata = met_img_dit(hdul)
         return metadata
+
+    @staticmethod
+    def distortion_ifu(hdul):
+        metadata = met_dit(hdul)
+        return metadata
