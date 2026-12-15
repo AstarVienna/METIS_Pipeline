@@ -45,7 +45,7 @@ class MetisNImgRestoreImpl(MetisRecipeImpl):
 
         product = self.ProductSet.Restored(
             header,
-            Hdu(header, image, name='DET1.DATA')
+            Hdu(header, image, name='DET1.SCI')
         )
 
         return {product}    # ToDo is just a dummy for now
