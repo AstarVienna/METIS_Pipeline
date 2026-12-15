@@ -37,6 +37,7 @@ from pymetis.instruments.metis.inputs import RawInput, MasterFlatInput, GainMapI
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab.darkimage import DarkImageProcessor
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 
 class MetisPupilImagingImpl(DarkImageProcessor, MetisRecipeImpl):
@@ -143,8 +144,7 @@ class MetisPupilImaging(Recipe):
     # Fill in recipe information
     _name = "metis_pupil_imaging"
     _version = "0.1"
-    _author = "Jennifer Karr, A*"
-    _email = "jkarr@asiaa.sinica.edu.tw"
+    _authors = (authors.KARR,)
     _copyright = "GPL-3.0-or-later"
     _synopsis = "Basic processing of pupil images"
     _description = """

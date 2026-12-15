@@ -22,6 +22,7 @@ from pymetis.engine.core.parameter import ParameterList, ParameterEnum
 
 from pymetis.instruments.metis.mixins import BandNMixin, DetectorGeoMixin
 from pymetis.instruments.metis.recipes.prefab import MetisImgCalibrateImpl
+from pymetis.instruments.metis import authors
 
 
 class MetisNImgCalibrateImpl(BandNMixin, DetectorGeoMixin, MetisImgCalibrateImpl):
@@ -32,8 +33,7 @@ class MetisNImgCalibrateImpl(BandNMixin, DetectorGeoMixin, MetisImgCalibrateImpl
 class MetisNImgCalibrate(Recipe):
     _name = "metis_n_img_calibrate"
     _version = "0.1"
-    _author = "Chi-Hung Yan, A*"
-    _email = "chyan@asiaa.sinica.edu.tw"
+    _authors = (authors.YAN,)
     _synopsis = "Determine optical distortion coefficients for the N imager."
     _description = (
         "Currently just a skeleton prototype."

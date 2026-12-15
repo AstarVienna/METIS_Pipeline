@@ -22,6 +22,7 @@ from pymetis.engine.recipes import Recipe
 
 from pymetis.instruments.metis.mixins import BandNMixin
 from pymetis.instruments.metis.recipes.prefab.img.std_process import MetisImgStdProcessImpl
+from pymetis.instruments.metis import authors
 
 
 class MetisNImgStdProcessImpl(BandNMixin, MetisImgStdProcessImpl):
@@ -33,8 +34,7 @@ class MetisNImgStdProcess(Recipe):
     # FixMe This can be probably also largely deduplicated
     _name: str = "metis_n_img_std_process"
     _version: str = "0.1"
-    _author: str = "Chi-Hung Yan, A*"
-    _email: str = "chyan@asiaa.sinica.edu.tw"
+    _authors = (authors.YAN,)
     _synopsis: str = "Determine the conversion factor between detector counts and physical source flux"
     _description: str = (
         "Currently just a skeleton prototype."

@@ -58,7 +58,7 @@ class MedianLssRsrf(ImageDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
     }
 
 
@@ -80,7 +80,7 @@ class MeanLssRsrf(ImageDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
     }
 
 
@@ -102,7 +102,7 @@ class MasterLssRsrf(ImageDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
     }
 
 

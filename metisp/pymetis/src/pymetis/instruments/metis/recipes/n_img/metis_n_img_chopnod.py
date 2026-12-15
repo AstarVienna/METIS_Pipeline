@@ -33,6 +33,7 @@ from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab.darkimage import DarkImageProcessor
 from pymetis.instruments.metis import qc
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 
 class MetisNImgChopnodImpl(BandNMixin, DetectorGeoMixin, DarkImageProcessor, MetisRecipeImpl):
@@ -117,7 +118,7 @@ class MetisNImgChopnodImpl(BandNMixin, DetectorGeoMixin, DarkImageProcessor, Met
         )
         #product_background = self.ProductSet.Background(
         #    copy.deepcopy(primary_header),
-        #    Hdu(header_background, combined_image, name='DET1.DATA')
+        #    Hdu(header_background, combined_image, name='DET1.SCI')
         #)
 
         # FixMe: compute the real QC values; None marks a parameter that is not available yet
@@ -140,8 +141,7 @@ class MetisNImgChopnod(Recipe):
     # Fill in recipe information
     _name: str = "metis_n_img_chopnod"
     _version: str = "0.1"
-    _author: str = "Chi-Hung Yan, A*"
-    _email: str = "chyan@asiaa.sinica.edu.tw"
+    _authors = (authors.YAN,)
     _copyright = "GPL-3.0-or-later"
     _synopsis: str = "Basic science image data processing"
     _description: str = (

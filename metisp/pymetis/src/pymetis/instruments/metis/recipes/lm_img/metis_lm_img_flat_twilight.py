@@ -23,6 +23,7 @@ from pymetis.engine.core.parameter import ParameterList, ParameterEnum, Paramete
 from pymetis.instruments.metis.mixins import BandLmMixin, Detector2rgMixin
 from pymetis.instruments.metis.recipes.prefab.img.flat import MetisBaseImgFlatTwilightImpl
 from pymetis.instruments.metis.recipes.prefab.persistence import PersistenceCorrectionMixin
+from pymetis.instruments.metis import authors
 
 
 class MetisLmImgFlatTwilightImpl(PersistenceCorrectionMixin, BandLmMixin, Detector2rgMixin, MetisBaseImgFlatTwilightImpl):
@@ -33,8 +34,7 @@ class MetisLmImgFlatTwilightImpl(PersistenceCorrectionMixin, BandLmMixin, Detect
 class MetisLmImgFlatTwilight(Recipe):
     _name = "metis_lm_img_flat_twilight"
     _version = "0.1"
-    _author = "Jennifer Karr, A*, ASIAA"
-    _email = "hugo@buddelmeijer.nl"
+    _authors = (authors.KARR,)
     _synopsis = "Create master flat for L/M band detectors"
     _description = "Prototype to create a master flat for L/M band"
 

@@ -22,6 +22,7 @@ from pymetis.engine.core.parameter import ParameterList, ParameterEnum
 
 from pymetis.instruments.metis.mixins import BandLmMixin
 from pymetis.instruments.metis.recipes.prefab.lss.mf_model import MetisLssMfModelImpl
+from pymetis.instruments.metis import authors
 
 
 class MetisLmLssMfModelImpl(BandLmMixin, MetisLssMfModelImpl):
@@ -32,8 +33,7 @@ class MetisLmLssMfModelImpl(BandLmMixin, MetisLssMfModelImpl):
 class MetisLmLssMfModel(Recipe):
     _name: str = "metis_lm_lss_mf_model"
     _version: str = "0.1"
-    _author: str = "Wolfgang Kausch, A*"
-    _email: str = "wolfgang.kausch@uibk.ac.at"
+    _authors = (authors.KAUSCH,)
     _synopsis: str = "Calculation of molecfit model"
 
     _matched_keywords: frozenset[str] = frozenset({'DRS.SLIT'})

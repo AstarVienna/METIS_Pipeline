@@ -22,6 +22,7 @@ from pymetis.engine.core.parameter import ParameterList, ParameterEnum
 
 from pymetis.instruments.metis.mixins import BandLmMixin, Detector2rgMixin
 from pymetis.instruments.metis.recipes.prefab import MetisBaseImgDistortionImpl
+from pymetis.instruments.metis import authors
 
 
 class MetisLmImgDistortionImpl(BandLmMixin, Detector2rgMixin, MetisBaseImgDistortionImpl):
@@ -32,8 +33,7 @@ class MetisLmImgDistortionImpl(BandLmMixin, Detector2rgMixin, MetisBaseImgDistor
 class MetisLmImgDistortion(Recipe):
     _name: str = "metis_lm_img_distortion"
     _version: str = "0.1"
-    _author: str = "Chi-Hung Yan, A*"
-    _email: str = "chyan@asiaa.sinica.edu.tw"
+    _authors = (authors.YAN,)
     _synopsis: str = "Determine optical distortion coefficients for the LM imager."
 
     _matched_keywords: frozenset[str] = frozenset({'DRS.FILTER'})

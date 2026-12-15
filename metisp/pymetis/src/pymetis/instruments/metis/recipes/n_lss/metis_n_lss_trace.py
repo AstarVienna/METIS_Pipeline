@@ -22,6 +22,7 @@ from pymetis.engine.core.parameter import ParameterList, ParameterEnum
 
 from pymetis.instruments.metis.mixins import BandNMixin, DetectorGeoMixin
 from pymetis.instruments.metis.recipes.prefab.lss.trace import MetisLssTraceImpl
+from pymetis.instruments.metis import authors
 
 
 class MetisNLssTraceImpl(BandNMixin, DetectorGeoMixin, MetisLssTraceImpl):
@@ -38,8 +39,7 @@ class MetisNLssTrace(Recipe):
     # is not at all used in this context.
     _name: str = "metis_n_lss_trace"
     _version: str = "0.1"
-    _author: str = "Wolfgang Kausch, A*"
-    _email: str = "wolfgang.kausch@uibk.ac.at"
+    _authors = (authors.KAUSCH,)
     _copyright: str = "GPL-3.0-or-later"
     _synopsis: str = "Detection of N order location on the GEO detector"
 

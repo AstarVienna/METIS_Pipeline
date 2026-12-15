@@ -27,6 +27,7 @@ from pymetis.engine.recipes import Recipe
 from pymetis.instruments.metis.mixins import BandIfuMixin, DetectorIfuMixin
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 
 class MetisIfuPostprocessImpl(BandIfuMixin, DetectorIfuMixin, MetisRecipeImpl):
@@ -119,8 +120,7 @@ class MetisIfuPostprocessImpl(BandIfuMixin, DetectorIfuMixin, MetisRecipeImpl):
 class MetisIfuPostprocess(Recipe):
     _name: str = "metis_ifu_postprocess"
     _version: str = "0.1"
-    _author: str = "Martin Baláž, A*"
-    _email: str = "martin.balaz@univie.ac.at"
+    _authors = (authors.BALAZ,)
     _synopsis: str = "Coaddition and mosaicing of reduced science cubes."
     _description: str = (
         "Currently just a skeleton prototype."

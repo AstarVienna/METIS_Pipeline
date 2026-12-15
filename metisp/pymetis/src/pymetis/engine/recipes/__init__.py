@@ -17,8 +17,9 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 """
 
+from .author import Author, format_authors
 from .recipe import Recipe
 from .impl import RecipeImpl
 
 
-__all__ = ['Recipe', 'RecipeImpl']
+__all__ = ['Author', 'format_authors', 'Recipe', 'RecipeImpl']

@@ -34,6 +34,7 @@ from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab import RawImageProcessor
 from pymetis.instruments.metis import qc
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 
 class MetisCalChophomeImpl(BandLmMixin, Detector2rgMixin, RawImageProcessor, MetisRecipeImpl):  # TODO replace parent class?
@@ -150,8 +151,7 @@ class MetisCalChophome(Recipe):
     # Recipe information
     _name: str = "metis_cal_chophome"
     _version: str = "0.1"
-    _author: str = "Oliver Czoske, A*"
-    _email: str = "oliver.czoske@univie.ac.at"
+    _authors = (authors.CZOSKE,)
     _copyright = "GPL-3.0-or-later"
     _synopsis: str = "Determine the chopper home position from LM-imaging of the WCU pinhole mask."
     _description: str = """

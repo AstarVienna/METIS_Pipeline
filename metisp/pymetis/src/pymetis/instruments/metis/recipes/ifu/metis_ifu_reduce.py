@@ -36,6 +36,7 @@ from pymetis.instruments.metis.inputs import RawInput, WavecalInput, GainMapInpu
 from pymetis.instruments.metis.inputs.common import OptionalPersistenceMapInput
 from pymetis.instruments.metis import qc
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 
 class MetisIfuReduceImpl(BandIfuMixin, DetectorIfuMixin, DarkImageProcessor, MetisRecipeImpl):
@@ -95,14 +96,14 @@ class MetisIfuReduceImpl(BandIfuMixin, DetectorIfuMixin, DarkImageProcessor, Met
         combined_image = self.combine_images(raw_images, "average")
 
         header_image = create_dummy_header()
-        header_image.append(cpl.core.Property("EXTNAME", cpl.core.Type.STRING, rf'DET{det}.DATA'))
+        header_image.append(cpl.core.Property("EXTNAME", cpl.core.Type.STRING, rf'DET{det}.SCI'))
 
         header_background = create_dummy_header()
-        header_background.append(cpl.core.Property("EXTNAME", cpl.core.Type.STRING, rf'DET{det}.DATA'))
+        header_background.append(cpl.core.Property("EXTNAME", cpl.core.Type.STRING, rf'DET{det}.SCI'))
 
         return {
-            'IMAGE': Hdu(header_image, combined_image, name=rf'DET{det}.DATA'),
-            'BACKGROUND': Hdu(header_background, combined_image, name=rf'DET{det}.DATA'),
+            'IMAGE': Hdu(header_image, combined_image, name=rf'DET{det}.SCI'),
+            'BACKGROUND': Hdu(header_background, combined_image, name=rf'DET{det}.SCI'),
         }
 
     def process(self) -> set[DataItem]:
@@ -148,7 +149,7 @@ class MetisIfuReduceImpl(BandIfuMixin, DetectorIfuMixin, DarkImageProcessor, Met
             ),
             self.ProductSet.Combined(
                 copy.deepcopy(primary_header),
-                Hdu(header_combined_cube, image, name='DET1.DATA'),
+                Hdu(header_combined_cube, image, name='DET1.SCI'),
             ),
         }
 
@@ -156,8 +157,7 @@ class MetisIfuReduceImpl(BandIfuMixin, DetectorIfuMixin, DarkImageProcessor, Met
 class MetisIfuReduce(Recipe):
     _name: str = "metis_ifu_reduce"
     _version: str = "0.1"
-    _author: str = "Martin Baláž, A*"
-    _email: str = "martin.balaz@univie.ac.at"
+    _authors = (authors.BALAZ,)
     _synopsis: str = "Reduce raw science exposures of the IFU."
     _description: str = (
         "Currently just a skeleton prototype."

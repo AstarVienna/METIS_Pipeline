@@ -25,6 +25,7 @@ from pymetis.engine.inputs import PipelineInputSet, SinglePipelineInput, Primary
 
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 
 class MetisNImgRestoreImpl(MetisRecipeImpl):
@@ -54,8 +55,7 @@ class MetisNImgRestoreImpl(MetisRecipeImpl):
 class MetisNImgRestore(Recipe):
     _name = "metis_n_img_restore"
     _version = "0.1"
-    _author = "Martin Baláž, A*"
-    _email = "martin.balaz@univie.ac.at"
+    _authors = (authors.BALAZ,)
     _synopsis = "Restore a single positive beam from chop-nod difference image."
 
     _matched_keywords: frozenset[str] = frozenset({'DRS.FILTER'})

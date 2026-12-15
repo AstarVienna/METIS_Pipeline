@@ -28,13 +28,15 @@ from pymetis.engine.core.functions.dummy import create_dummy_header, create_dumm
 
 
 from pymetis.engine.recipes import Recipe
+from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab import RawImageProcessor
 from pymetis.instruments.metis.inputs import RawInput
 from pymetis.instruments.metis import qc
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 
-class MetisLmAppSciCalibrateImpl(RawImageProcessor):
+class MetisLmAppSciCalibrateImpl(RawImageProcessor, MetisRecipeImpl):
     class InputSet(RawImageProcessor.InputSet):
         class RawInput(RawInput):
             Item = dataitems.LmSciCalibrated
@@ -70,7 +72,7 @@ class MetisLmAppSciCalibrateImpl(RawImageProcessor):
         SciFwhm = qc.hci.LmAppSciFwhm
     def process(self) -> set[DataItem]:
         
-            image = self.inputset.raw.load_data('DET1.DATA')[0]
+            image = self.inputset.raw.load_data('DET1.SCI')[0]
             #image = create_dummy_image()
             table = create_dummy_table()
 
@@ -91,51 +93,51 @@ class MetisLmAppSciCalibrateImpl(RawImageProcessor):
             
             product_lmSciCalibrated = self.ProductSet.SciCalibrated(
                     primary_header,
-                    Hdu(header_lmSciCalibrated, image, name='DET1.DATA'),
+                    Hdu(header_lmSciCalibrated, image, name='DET1.SCI'),
             )
             product_lmSciCentred = self.ProductSet.SciCentred(
                     primary_header,
-                    Hdu(header_lmSciCentred, image, name='DET1.DATA'),
+                    Hdu(header_lmSciCentred, image, name='DET1.SCI'),
             )
             product_lmCentroidTable = self.ProductSet.CentroidTab(
                     primary_header,
-                    Hdu(header_lmCentroidTable, table, name='DET1.DATA'),
+                    Hdu(header_lmCentroidTable, table, name='DET1.SCI'),
             )
             product_lmSciSpeckle = self.ProductSet.SciSpeckle(
                     primary_header,
-                    Hdu(header_lmSciSpeckle, image, name='DET1.DATA'),
+                    Hdu(header_lmSciSpeckle, image, name='DET1.SCI'),
             )
             product_lmSciDerotatedPsfsub = self.ProductSet.SciDerotatedPsfsub(
                     primary_header,
-                    Hdu(header_lmSciDerotatedPsfsub, image, name='DET1.DATA'),
+                    Hdu(header_lmSciDerotatedPsfsub, image, name='DET1.SCI'),
             )
             product_lmSciDerotated = self.ProductSet.SciDerotated(
                     primary_header,
-                    Hdu(header_lmSciDerotated, image, name='DET1.DATA'),
+                    Hdu(header_lmSciDerotated, image, name='DET1.SCI'),
             )
             product_lmSciContrastRadprof = self.ProductSet.SciContrastRadprof(
                     primary_header,
-                    Hdu(header_lmSciContrastRadprof, table, name='DET1.DATA'),
+                    Hdu(header_lmSciContrastRadprof, table, name='DET1.SCI'),
             )
             product_lmSciContrastAdi = self.ProductSet.SciContrastAdi(
                     primary_header,
-                    Hdu(header_lmSciContrastAdi, table, name='DET1.DATA'),
+                    Hdu(header_lmSciContrastAdi, table, name='DET1.SCI'),
             )
             product_lmSciThroughput = self.ProductSet.SciThroughput(
                     primary_header,
-                    Hdu(header_lmSciThroughput, table, name='DET1.DATA'),
+                    Hdu(header_lmSciThroughput, table, name='DET1.SCI'),
             )
             product_lmSciCoverage = self.ProductSet.SciCoverage(
                     primary_header,
-                    Hdu(header_lmSciCoverage, image, name='DET1.DATA'),
+                    Hdu(header_lmSciCoverage, image, name='DET1.SCI'),
             )
             product_lmSciSnr = self.ProductSet.SciSnr(
                     primary_header,
-                    Hdu(header_lmSciSnr, image, name='DET1.DATA'),
+                    Hdu(header_lmSciSnr, image, name='DET1.SCI'),
             )
             product_lmSciPsfMedian = self.ProductSet.SciPsfMedian(
                     primary_header,
-                    Hdu(header_lmSciPsfMedian, image, name='DET1.DATA'),
+                    Hdu(header_lmSciPsfMedian, image, name='DET1.SCI'),
             )
 
             # FixMe: compute the real QC values; None marks a parameter that is not available yet
@@ -167,8 +169,7 @@ class MetisLmAppSciCalibrateImpl(RawImageProcessor):
 class MetisLmAppSciCalibrated(Recipe):
     _name: str = "metis_lm_adi_app"
     _version: str = "0.1"
-    _author: str = "Jennifer Karr, A*"
-    _email: str = "jkarr@asiaa.sinica.edu.tw"
+    _authors = (authors.KARR,)
     _synopsis: str = "ADI post-processing for the LM-band APP coronagraph"
 
     _matched_keywords: frozenset[str] = frozenset({'DRS.FILTER'})

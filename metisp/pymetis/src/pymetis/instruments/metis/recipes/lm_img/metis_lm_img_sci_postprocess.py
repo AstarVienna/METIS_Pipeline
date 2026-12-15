@@ -28,6 +28,7 @@ from pymetis.instruments.metis.inputs import RawInput
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab import RawImageProcessor
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 
 class MetisLmImgSciPostProcessImpl(RawImageProcessor, MetisRecipeImpl):
@@ -114,8 +115,7 @@ class MetisLmImgSciPostProcessImpl(RawImageProcessor, MetisRecipeImpl):
 class MetisLmImgSciPostProcess(Recipe):
     _name: str = "metis_lm_img_sci_postprocess"
     _version: str = "0.1"
-    _author: str = "Chi-Hung Yan, A*"
-    _email: str = "chyan@asiaa.sinica.edu.tw"
+    _authors = (authors.YAN,)
     _synopsis: str = "Coadd reduced images"
 
     _matched_keywords: frozenset[str] = frozenset({'DRS.FILTER'})

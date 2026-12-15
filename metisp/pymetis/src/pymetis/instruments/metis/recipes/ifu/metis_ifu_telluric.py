@@ -29,6 +29,7 @@ from pymetis.instruments.metis.mixins import BandIfuMixin, DetectorIfuMixin
 from pymetis.instruments.metis.inputs import FluxstdCatalogInput, LsfKernelInput, AtmProfileInput
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 
 # The aim of this recipe is twofold:
@@ -126,7 +127,7 @@ class MetisIfuTelluricImpl(DetectorIfuMixin, BandIfuMixin, MetisRecipeImpl):
         image = create_dummy_image()
         table = create_dummy_table()
 
-        _combined = self.inputset.combined.load_data('DET1.DATA')
+        _combined = self.inputset.combined.load_data('DET1.SCI')
 
         primary_header = create_dummy_header()
         product_telluric_transmission = self.ProductSet.TelluricTransmission(
@@ -135,7 +136,7 @@ class MetisIfuTelluricImpl(DetectorIfuMixin, BandIfuMixin, MetisRecipeImpl):
         )
         product_reduced_1d = self.ProductSet.ResponseFunction(
             create_dummy_header(),
-            Hdu(header_reduced_1d, image, name='DET1.DATA'),
+            Hdu(header_reduced_1d, image, name='DET1.SCI'),
         )
         product_fluxcal_tab = self.ProductSet.FluxcalTab(
             create_dummy_header(),
@@ -155,8 +156,7 @@ class MetisIfuTelluricImpl(DetectorIfuMixin, BandIfuMixin, MetisRecipeImpl):
 class MetisIfuTelluric(Recipe):
     _name: str = "metis_ifu_telluric"
     _version: str = "0.1"
-    _author: str = "Martin Baláž, A*"
-    _email: str = "martin.balaz@univie.ac.at"
+    _authors = (authors.BALAZ,)
     _synopsis: str = "Derive telluric absorption correction and optionally flux calibration"
 
     _algorithm = """Extract 1D spectrum of science object or standard star.

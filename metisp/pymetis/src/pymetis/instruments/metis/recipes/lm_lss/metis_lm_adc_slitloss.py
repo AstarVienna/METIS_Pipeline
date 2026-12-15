@@ -24,6 +24,7 @@ from pymetis.engine.recipes import Recipe
 
 from pymetis.instruments.metis.mixins import BandLmMixin, Detector2rgMixin
 from pymetis.instruments.metis.recipes.prefab.lss.adc import MetisAdcSlitlossImpl
+from pymetis.instruments.metis import authors
 
 
 class MetisLmAdcSlitlossImpl(BandLmMixin, Detector2rgMixin, MetisAdcSlitlossImpl):
@@ -34,8 +35,7 @@ class MetisLmAdcSlitlossImpl(BandLmMixin, Detector2rgMixin, MetisAdcSlitlossImpl
 class MetisLmAdcSlitloss(Recipe):
     _name: str = "metis_lm_adc_slitloss"
     _version: str = "0.1"
-    _author: str = "Wolfgang Kausch, A*"
-    _email: str = "wolfgang.kausch@uibk.ac.at"
+    _authors = (authors.KAUSCH,)
     _copyright: str = "GPL-3.0-or-later"
     _synopsis: str = "Determines ADC slitlosses"
     # TODO: Check whether WCU_OFF frames are necessary as input (cf. ifu rsrf recipe)

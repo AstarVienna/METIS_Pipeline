@@ -41,6 +41,7 @@ from hdrl.core import Image as HdrlImage, ImageList as HdrlImageList
 from pymetis.drl.lingain import correct_gain, correct_nonlinearity
 from pymetis.engine.core.classes.image import EnhancedImage
 from pymetis.instruments.metis.description import Metis
+from pymetis.instruments.metis import authors
 
 class MetisLmImgBasicReduceImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, MetisRecipeImpl):
     class InputSet(DarkImageProcessor.InputSet):
@@ -309,8 +310,7 @@ class MetisLmImgBasicReduce(Recipe):
     # Fill in recipe information
     _name: str = "metis_lm_img_basic_reduce"
     _version: str = "0.1"
-    _author: str = "Gilles Otten, Chi-Hung Yan, A*, ASIAA"
-    _email: str = "chyan@asiaa.sinica.edu.tw"
+    _authors = (authors.OTTEN, authors.YAN)
     _copyright = "GPL-3.0-or-later"
     _synopsis: str = "Basic science image data processing"
     _description: str = (

@@ -39,6 +39,7 @@ from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab.darkimage import DarkImageProcessor
 from pymetis.instruments.metis import qc
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 class MetisIfuDistortionImpl(DetectorIfuMixin, DarkImageProcessor, MetisRecipeImpl):
     class InputSet(DarkImageProcessor.InputSet):
@@ -240,11 +241,11 @@ class MetisIfuDistortionImpl(DetectorIfuMixin, DarkImageProcessor, MetisRecipeIm
         header_table.append(cpl.core.Property("EXTNAME", cpl.core.Type.STRING, rf'DET{det}'))
 
         header_image = create_dummy_header()
-        header_image.append(cpl.core.Property("EXTNAME", cpl.core.Type.STRING, rf'DET{det}.DATA'))
+        header_image.append(cpl.core.Property("EXTNAME", cpl.core.Type.STRING, rf'DET{det}.SCI'))
 
         return {
             'TABLE': Hdu(header_table, table, name=rf'DET{det}'),
-            'IMAGE': Hdu(header_image, combined_image, name=rf'DET{det}.DATA'),
+            'IMAGE': Hdu(header_image, combined_image, name=rf'DET{det}.SCI'),
             'n_traces': len(traces),
         }
 
@@ -323,8 +324,7 @@ class MetisIfuDistortionImpl(DetectorIfuMixin, DarkImageProcessor, MetisRecipeIm
 class MetisIfuDistortion(Recipe):
     _name = "metis_ifu_distortion"
     _version = "0.1"
-    _author = "Martin Baláž, A*"
-    _email = "martin.balaz@univie.ac.at"
+    _authors = (authors.BALAZ,)
     _synopsis = "Determine the geometric distortion of the IFU."
     _description = (
         "Locates the spatial slices of the IFU image slicer on each of the four "

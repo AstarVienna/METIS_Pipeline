@@ -27,6 +27,7 @@ from ..dataitems import DataItem
 from ..qc import QcParameter
 from ..recipes.impl import RecipeImpl
 from ..inputs import PipelineInput
+from .author import Author, format_authors
 
 
 class Recipe(cpl.ui.PyRecipe):
@@ -43,14 +44,17 @@ class Recipe(cpl.ui.PyRecipe):
     # Some of them do not have to be overwritten as they are always the same.
     _name: str = "recipe_abstract_base"
     _version: str = "0.0.1"
-    _author: str = "A* PIP team"
-    _email: str = "astar.vienna@univie.ac.at"                    # ToDo is this a sensible default?
+    _author: str = "A* PIP team"                                 # built from `_authors` where a recipe names them
+    _email: str = "astar.vienna@univie.ac.at"                    # one contact for the whole pipeline, not per recipe
     _copyright: str = "GPL-3.0-or-later"                         # I guess we are using the same copyright everywhere
     _synopsis: str = "Abstract-like base class for A* recipes"
     _description: str = ("This class serves as the base class for all A* recipes. "
                          "If you see this in a recipe, override its `_description` attribute.")
 
     # More internal attributes follow. These are **not** required by pyesorex and are specific to A*.
+    # The people who wrote the recipe. pyesorex wants one string, `_author`, which
+    # `__init_subclass__` builds from this; a recipe that names nobody keeps the default.
+    _authors: tuple[Author, ...] = ()
     # The author's long description, kept apart from `_description`, which pyesorex reads and
     # which `__init_subclass__` replaces with the generated man page.
     _long_description: str | None = None
@@ -74,6 +78,8 @@ class Recipe(cpl.ui.PyRecipe):
         super().__init_subclass__(**kwargs)
         if '_description' in cls.__dict__:
             cls._long_description = cls.__dict__['_description']
+        if cls._authors:
+            cls._author = format_authors(cls._authors)
         cls._description: str = cls._build_description()
         cls._registry[cls._name] = cls
 

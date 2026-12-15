@@ -22,6 +22,7 @@ from pymetis.engine.core.parameter import ParameterList, ParameterEnum
 
 from pymetis.instruments.metis.mixins import BandLmMixin, Detector2rgMixin, TargetSciMixin
 from pymetis.instruments.metis.recipes.prefab.lss.sci import MetisLssSciImpl
+from pymetis.instruments.metis import authors
 
 
 class MetisLmLssSciImpl(BandLmMixin, Detector2rgMixin, TargetSciMixin, MetisLssSciImpl):
@@ -38,8 +39,7 @@ class MetisLmLssSci(Recipe):
     # is not at all used in this context.
     _name = "metis_lm_lss_sci"
     _version = "0.1"
-    _author = "Wolfgang Kausch, A*"
-    _email = "wolfgang.kausch@uibk.ac.at"
+    _authors = (authors.KAUSCH,)
     _copyright = "GPL-3.0-or-later"
     _synopsis = "Reduction of the LSS science star frames"
 

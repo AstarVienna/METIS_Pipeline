@@ -133,9 +133,12 @@ Worked example — `pyesorex metis_lm_img_flat` from import to product file:
    - `def process(self)` — the algorithm. All pixel manipulation happens
      here; delegate real math to functions in `drl/`. Return the set of
      built products.
-3. Define the `Recipe` subclass with the seven pyesorex attributes
-   (`_name`, `_version`, `_author`, `_email`, `_copyright`, `_synopsis`,
-   `_description`) plus `_matched_keywords`, `_algorithm` and `parameters`.
+3. Define the `Recipe` subclass with the pyesorex attributes it must set
+   itself (`_name`, `_version`, `_synopsis`, `_description`) plus `_authors`,
+   `_matched_keywords`, `_algorithm` and `parameters`. Authors are records
+   defined once in `instruments/metis/authors.py` and named as
+   `_authors = (authors.<NAME>,)`; the `_author` string pyesorex shows is
+   built from them. `_email` and `_copyright` are set once, on `Recipe`.
    Every parameter name must be prefixed `"<recipe_name>."`.
 4. Register it: add the import to `instruments/metis/recipes/__init__.py`.
    pyesorex discovers recipes only through that module.

@@ -31,7 +31,7 @@ class IfuBase(BandIfuMixin, ImageDataItem, abstract=True):
     _schema = {
         'PRIMARY': None,
     } | {
-        fr'DET{det:1d}.DATA': Image for det in range(1, 5)
+        fr'DET{det:1d}.SCI': Image for det in range(1, 5)
     }
 
 

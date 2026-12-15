@@ -33,8 +33,6 @@ class MetisNImgFlatLampImpl(PersistenceCorrectionMixin, BandNMixin, DetectorGeoM
 class MetisNImgFlatLamp(Recipe):
     _name = "metis_n_img_flat_lamp"
     _version = "0.1"
-    _author = "A*"
-    _email = "hugo@buddelmeijer.nl"
     _synopsis = "Create master flat for N band detectors"
     _description = "Prototype to create a METIS master flat for N band"
 

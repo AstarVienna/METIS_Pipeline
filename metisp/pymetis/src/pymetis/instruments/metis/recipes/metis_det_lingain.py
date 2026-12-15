@@ -40,6 +40,7 @@ from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab import RawImageProcessor
 from pymetis.instruments.metis import qc
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 import numpy as np
 import astropy.stats
@@ -604,8 +605,7 @@ class MetisDetLinGain(Recipe):
     # Fill in recipe information
     _name = "metis_det_lingain"
     _version = "0.2"
-    _author = "Gilles Otten, A*, ASIAA"
-    _email = "hugo@buddelmeijer.nl"
+    _authors = (authors.OTTEN,)
     _synopsis = "Measure detector non-linearity and gain"
     _description = (
         "Function-level code to determine Gain and Linearity for the three subinstruments of METIS."

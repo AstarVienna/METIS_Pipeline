@@ -51,6 +51,7 @@ from pymetis.instruments.metis.recipes.prefab import RawImageProcessor
 
 from pymetis.instruments.metis import qc
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 
 class MetisDetDarkImpl(PersistenceCorrectionMixin, RawImageProcessor, MetisRecipeImpl):
@@ -369,8 +370,7 @@ class MetisDetDark(Recipe):
     # Fill in recipe information for `pyesorex`. These are required and checked by `pyesorex`.
     _name = "metis_det_dark"
     _version = "0.1"
-    _author = "Jennifer Karr, A*, ASIAA"
-    _email = "hugo@buddelmeijer.nl"
+    _authors = (authors.KARR,)
     _synopsis = "Create a master dark"
     _description = (
         "Prototype to create a METIS masterdark for {detector} in {2RG, GEO, IFU}"

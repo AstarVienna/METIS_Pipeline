@@ -23,6 +23,7 @@ from pymetis.engine.core.parameter import ParameterList, ParameterEnum
 from pymetis.instruments.metis.mixins import Detector2rgMixin
 from pymetis.instruments.metis.mixins.band import BandLmMixin
 from pymetis.instruments.metis.recipes.prefab import MetisImgCalibrateImpl
+from pymetis.instruments.metis import authors
 
 
 class MetisLmImgCalibrateImpl(BandLmMixin, Detector2rgMixin, MetisImgCalibrateImpl):
@@ -33,8 +34,7 @@ class MetisLmImgCalibrateImpl(BandLmMixin, Detector2rgMixin, MetisImgCalibrateIm
 class MetisLmImgCalibrate(Recipe):
     _name = "metis_lm_img_calibrate"
     _version = "0.1"
-    _author = "Chi-Hung Yan, A*"
-    _email = "chyan@asiaa.sinica.edu.tw"
+    _authors = (authors.YAN,)
     _synopsis = "Determine optical distortion coefficients for the LM imager."
     _description = (
         "Currently just a skeleton prototype."

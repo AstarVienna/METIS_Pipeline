@@ -17,8 +17,11 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 """
 
+import cpl
+
 from pymetis.engine.core.parameter import ParameterList
 from pymetis.engine.dataitems import DataItem, Hdu, PipelineProductSet
+from pymetis.engine.inputs import SinglePipelineInput
 from pymetis.engine.qc import QcParameterSet
 from pymetis.engine.recipes import Recipe
 from pymetis.engine.core.functions.dummy import create_dummy_header, create_dummy_table
@@ -28,6 +31,7 @@ from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab import RawImageProcessor
 from pymetis.instruments.metis import qc
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 
 class MetisImgAdiCgrphImpl(RawImageProcessor, MetisRecipeImpl):
@@ -46,11 +50,11 @@ class MetisImgAdiCgrphImpl(RawImageProcessor, MetisRecipeImpl):
         class RawInput(RawInput):
             Item = dataitems.SciCalibrated
 
-        #class ThroughputInput(SinglePipelineInput): # TODO FIX
-         #   Item = dataitems.SciThroughput
+        class ThroughputInput(SinglePipelineInput):
+            Item = dataitems.SciThroughput
 
         raw: RawInput
-        #throughput: ThroughputInput # TODO FIX
+        throughput: ThroughputInput
 
     class ProductSet(PipelineProductSet):
         SciCalibrated = dataitems.AdiCalibrated
@@ -75,13 +79,9 @@ class MetisImgAdiCgrphImpl(RawImageProcessor, MetisRecipeImpl):
         SciContrastAdiLamd = qc.hci.HciSciContrastAdiLamd
         SciFwhm = qc.hci.HciSciFwhm
     def process(self) -> set[DataItem]:
-        image = self.inputset.raw.load_data('DET1.DATA')[0]
+        image = self.inputset.raw.load_data('DET1.SCI')[0]
         table = create_dummy_table()
         primary_header = create_dummy_header()
-
-        images = ('dataitems.SciCalibrated', 'dataitems.SciCentred', 'dataitems.SciSpeckle', 'dataitems.SciHifilt', 'dataitems.SciDerotatedPsfsub',
-                  'dataitems.SciDerotated', 'dataitems.SciCoverage', 'dataitems.SciSnr', 'dataitems.PsfMedian')
-        tables = ('dataitems.CentroidTab', 'dataitems.SciContrastRadprof', 'dataitems.SciContrastAdi', 'dataitems.SciThroughput')
 
         # FixMe: compute the real QC values; None marks a parameter that is not available yet
         primary_header.append(self.collect_qc_parameters(
@@ -93,18 +93,19 @@ class MetisImgAdiCgrphImpl(RawImageProcessor, MetisRecipeImpl):
             self.Qc.SciSnrPeak(None),
         ))
 
+        # Every declared product gets a dummy of its own kind: an image for image items, a table for table items.
         return {
-            getattr(self.ProductSet, name)(primary_header, Hdu(create_dummy_header(), data, name='DET1.DATA'))
-            for names, data in ((images, image), (tables, table))
-            for name in names
+            product(primary_header, Hdu(create_dummy_header(),
+                                        table if product.frame_type() == cpl.ui.Frame.FrameType.TABLE else image,
+                                        name='DET1.SCI'))
+            for _, product in self.ProductSet.list_classes()
         }
 
 
 class MetisImgAdiCgrph(Recipe):
     _name: str = "metis_img_adi_cgrph"
     _version: str = "0.1"
-    _author: str = "Jennifer Karr, A*"
-    _email: str = "jkarr@asiaa.sinica.edu.tw"
+    _authors = (authors.KARR,)
     _synopsis: str = "ADI post-processing for the RAVC and CVC coronagraphs in the LM and N bands"
 
     _matched_keywords: frozenset[str] = frozenset({'DRS.FILTER', 'DRS.MASK'})

@@ -47,7 +47,7 @@ class AdiCalibrated(ImageDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
     }
 
 class OnAxisPsfTemplate(ImageDataItem, abstract=True):
@@ -60,7 +60,7 @@ class OnAxisPsfTemplate(ImageDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
     }
 
 
@@ -75,7 +75,7 @@ class SciCentred(ImageDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
     }
 
 class CentroidTab(TableDataItem, abstract=True):
@@ -88,7 +88,7 @@ class CentroidTab(TableDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Table,
+        'DET1.SCI': Table,
     }
 
 class SciSpeckle(ImageDataItem, abstract=True):
@@ -102,7 +102,7 @@ class SciSpeckle(ImageDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
     }
 
 class SciHifilt(ImageDataItem, abstract=True):
@@ -116,7 +116,7 @@ class SciHifilt(ImageDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
     }
 
 class SciDerotatedPsfsub(ImageDataItem, abstract=True):
@@ -130,7 +130,7 @@ class SciDerotatedPsfsub(ImageDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
     }
 
 
@@ -144,7 +144,7 @@ class SciDerotated(ImageDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
     }
 
 
@@ -158,7 +158,7 @@ class SciContrastRadprof(TableDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Table,
+        'DET1.SCI': Table,
     }
 
 
@@ -172,7 +172,7 @@ class SciContrastAdi(TableDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Table,
+        'DET1.SCI': Table,
     }
 
 
@@ -186,7 +186,7 @@ class SciThroughput(TableDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Table,
+        'DET1.SCI': Table,
     }
 
 
@@ -200,7 +200,7 @@ class SciCoverage(ImageDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
     }
 
 
@@ -214,7 +214,7 @@ class SciSnr(ImageDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
     }
 
 
@@ -228,7 +228,7 @@ class PsfMedian(ImageDataItem, abstract=True):
 
     _schema = {
         'PRIMARY': None,
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
     }
 
 

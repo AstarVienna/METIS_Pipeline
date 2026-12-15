@@ -114,14 +114,14 @@ class MetisLssRsrfImpl(DarkImageProcessor, MetisRecipeImpl):
         return {
             self.ProductSet.MasterLssRsrf(
                 copy.deepcopy(primary_header),
-                Hdu(combined_master_hdr, combined_master_img, name='DET1.DATA'),
+                Hdu(combined_master_hdr, combined_master_img, name='DET1.SCI'),
             ),
             self.ProductSet.MeanLssRsrf(
                 copy.deepcopy(primary_header),
-                Hdu(combined_mean_hdr, combined_mean_img, name='DET1.DATA'),
+                Hdu(combined_mean_hdr, combined_mean_img, name='DET1.SCI'),
             ),
             self.ProductSet.MedianLssRsrf(
                 copy.deepcopy(primary_header),
-                Hdu(combined_median_hdr, combined_median_img, name='DET1.DATA'),
+                Hdu(combined_median_hdr, combined_median_img, name='DET1.SCI'),
             ),
         }

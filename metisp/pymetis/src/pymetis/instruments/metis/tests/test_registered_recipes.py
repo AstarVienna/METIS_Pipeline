@@ -12,7 +12,6 @@ import ast
 import inspect
 import os
 import pprint
-import re
 import subprocess
 import textwrap
 from pathlib import Path
@@ -23,7 +22,7 @@ import pytest
 import pymetis.instruments.metis.recipes  # noqa: F401  (fills the recipe registry)
 from pymetis.engine.dataitems import DataItem, ImageDataItem, TableDataItem
 from pymetis.engine.inputs import PipelineInput, PipelineInputSet
-from pymetis.engine.recipes import Recipe
+from pymetis.engine.recipes import Author, Recipe, format_authors
 
 RECIPES = sorted(Recipe._registry.values(), key=lambda recipe: recipe._name)
 PRODUCTS = [(recipe, attr, product)
@@ -55,10 +54,16 @@ def frameset(recipe, sof, load_frameset) -> cpl.ui.FrameSet:
 @pytest.mark.recipe
 @pytest.mark.metadata
 class TestRecipeMetadata:
-    def test_author_name_conforms_to_standard(self, recipe):
-        """ TBD what the standard actually means. """
-        assert re.match(r"^([\w\- ]+, )?A\*(, ASIAA)?$", recipe._author), \
-            f"{recipe._name}: author name {recipe._author!r} is not in the standard format"
+    def test_authors_are_declared_as_records(self, recipe):
+        """ Authors are `Author` records in `_authors`; the string pyesorex shows is built from them. """
+        assert isinstance(recipe._authors, tuple) and all(isinstance(author, Author) for author in recipe._authors), \
+            f"{recipe._name}: `_authors` must be a tuple of `Author` records, got {recipe._authors!r}"
+        assert recipe._author == (format_authors(recipe._authors) if recipe._authors else Recipe._author), \
+            f"{recipe._name}: declare `_authors = (authors.<NAME>,)`, not the `_author` string"
+
+    def test_there_is_one_contact_for_the_whole_pipeline(self, recipe):
+        """ No e-mail address per recipe: the pipeline outlives its authors' addresses. """
+        assert '_email' not in vars(recipe), f"{recipe._name}: `_email` is set once, on `Recipe`"
 
     def test_matched_keywords_are_defined(self, recipe):
         assert recipe._matched_keywords is not None, \

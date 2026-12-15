@@ -84,7 +84,7 @@ class MetisBaseImgDistortionImpl(RawImageProcessor, MetisRecipeImpl, ABC):
             ),
             self.ProductSet.DistortionMap(
                 copy.deepcopy(primary_header),
-                Hdu(header_distortion_map, combined_image, name='DET1.DATA'),
+                Hdu(header_distortion_map, combined_image, name='DET1.SCI'),
             ),
             self.ProductSet.DistortionReduced(
                 copy.deepcopy(primary_header),

@@ -29,6 +29,7 @@ from pymetis.engine.recipes import Recipe
 from pymetis.instruments.metis.inputs.common import FluxCalTableInput
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 
 class MetisIfuCalibrateImpl(BandIfuMixin, DetectorIfuMixin, MetisRecipeImpl):
@@ -64,7 +65,7 @@ class MetisIfuCalibrateImpl(BandIfuMixin, DetectorIfuMixin, MetisRecipeImpl):
 
 
     def process(self) -> set[DataItem]:
-        _reduced = self.inputset.reduced.load_data(extension='DET1.DATA')
+        _reduced = self.inputset.reduced.load_data(extension='DET1.SCI')
         self.inputset.reduced.use()
 
         primary_header = create_dummy_header()
@@ -90,8 +91,7 @@ class MetisIfuCalibrateImpl(BandIfuMixin, DetectorIfuMixin, MetisRecipeImpl):
 class MetisIfuCalibrate(Recipe):
     _name = "metis_ifu_calibrate"
     _version = "0.1"
-    _author = "Martin Baláž, A*"
-    _email = "martin.balaz@univie.ac.at"
+    _authors = (authors.BALAZ,)
     _synopsis = "Calibrate IFU science data"
     _description = (
         "Currently just a skeleton prototype."

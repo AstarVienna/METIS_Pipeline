@@ -32,6 +32,7 @@ from pymetis.instruments.metis.mixins import BandLmMixin, Detector2rgMixin
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab import DarkImageProcessor
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 
 class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, MetisRecipeImpl):
@@ -107,7 +108,7 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
     def process(self) -> set[DataItem]:
         """Create a dummy file (should do something more fancy in the future)"""
         _raws = self.inputset.raw.load_data('DET1.DATA')
-        _master_lss_rsrf = self.inputset.master_rsrf.load_data('DET1.DATA')
+        _master_lss_rsrf = self.inputset.master_rsrf.load_data('DET1.SCI')
 
         primary_header = self.inputset.master_rsrf.item.primary_header
         table = create_dummy_table()
@@ -157,8 +158,7 @@ class MetisLmLssWave(Recipe):
     # is not at all used in this context.
     _name: str = "metis_lm_lss_wave"
     _version: str = "0.1"
-    _author: str = "Wolfgang Kausch, A*"
-    _email: str = "wolfgang.kausch@uibk.ac.at"
+    _authors = (authors.KAUSCH,)
     _copyright: str = "GPL-3.0-or-later"
     _synopsis: str = "First guess of the wavelength solution based on WCU laser reference"
     _description: str = (

@@ -42,6 +42,7 @@ from pymetis.instruments.metis.inputs import (MasterDarkInput, RawInput, Distort
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab.darkimage import DarkImageProcessor
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 # Microns per Angstrom, for reporting the fit residual in the unit the DRLD declares
 MICRON_IN_ANGSTROM = 1.0e4
@@ -451,8 +452,7 @@ class MetisIfuWavecalImpl(BandIfuMixin, DetectorIfuMixin, DarkImageProcessor, Me
 class MetisIfuWavecal(Recipe):
     _name: str = "metis_ifu_wavecal"
     _version: str = "0.1"
-    _author: str = "Martin Baláž, A*"
-    _email: str = "martin.balaz@univie.ac.at"
+    _authors = (authors.BALAZ,)
     _synopsis: str = "Determine the wavelength calibration of the IFU"
     _description: str = (
         "Measures the WCU laser lines in each spatial slice of the IFU and fits a "

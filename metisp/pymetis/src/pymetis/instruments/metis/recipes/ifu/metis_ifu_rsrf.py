@@ -45,6 +45,7 @@ from pymetis.instruments.metis import qc
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab.darkimage import DarkImageProcessor
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 
 EXT = 4  # TODO: update to read multi-extension files and index by EXTNAME instead of integer
 
@@ -248,10 +249,10 @@ class MetisIfuRsrfImpl(DetectorIfuMixin, BandIfuMixin, DarkImageProcessor, Metis
         rsrf_table = cpl.core.Table(table)
 
         return {
-            'BACKGROUND': Hdu(background_hdr, background_img, name=rf'DET{det}.DATA'),
+            'BACKGROUND': Hdu(background_hdr, background_img, name=rf'DET{det}.SCI'),
             'MASTERFLAT': Hdu(spec_flat_hdr, spec_flat_img, name=rf'DET{det}.SCI'),
             'BADPIXMAP': Hdu(badpix_hdr, badpix_img, name=rf'DET{det}.SCI'),
-            '1DRSRF': Hdu(rsrf_hdr, rsrf_table, name=rf'DET{det}.DATA'),
+            '1DRSRF': Hdu(rsrf_hdr, rsrf_table, name=rf'DET{det}.SCI'),
         }
 
     def process(self) -> set[DataItem]:
@@ -294,8 +295,7 @@ class MetisIfuRsrfImpl(DetectorIfuMixin, BandIfuMixin, DarkImageProcessor, Metis
 class MetisIfuRsrf(Recipe):
     _name: str = "metis_ifu_rsrf"
     _version: str = "0.1"
-    _author: str = "Janus Brink, A*"
-    _email: str = "janus.brink@univie.ac.at"
+    _authors = (authors.BRINK,)
     _synopsis: str = "Determine the relative spectral response function for the IFU detector."
 
     _matched_keywords: frozenset[str] = frozenset({'DET.DIT', 'DET.NDIT', 'DRS.IFU'})

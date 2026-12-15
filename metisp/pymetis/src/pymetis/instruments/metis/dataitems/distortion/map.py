@@ -34,7 +34,7 @@ class DistortionMap(ImageDataItem, abstract=True):
     # FixMe no OCA keywords: the DRLD cards for LM/N_DISTORTION_MAP have no OCA line
 
     _schema = ImageDataItem._schema | {
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
     }
 
 

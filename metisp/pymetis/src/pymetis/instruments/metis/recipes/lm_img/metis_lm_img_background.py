@@ -28,6 +28,7 @@ from pymetis.instruments.metis.mixins import BandLmMixin, Detector2rgMixin
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis import qc
 from pymetis.instruments.metis import dataitems
+from pymetis.instruments.metis import authors
 from pymetis.engine.core.classes.image import EnhancedImage
 from pymetis.drl.image import zeros_like
 
@@ -59,7 +60,7 @@ class MetisLmImgBackgroundImpl(BandLmMixin, Detector2rgMixin, MetisRecipeImpl):
     def process(self) -> set[DataItem]:
 
         # load data TODO get 3 extensions once BASIC_REDUCE is set up
-        #science_images = self.inputset.basic_reduced.load_data('DET1.DATA')
+        #science_images = self.inputset.basic_reduced.load_data('DET1.SCI')
 
         science_images = self.inputset.basic_reduced.load_data('DET1.SCI')
         Msg.info(self.__class__.__qualname__, f"Loaded {len(science_images)} science images")
@@ -284,8 +285,7 @@ class MetisLmImgBackgroundImpl(BandLmMixin, Detector2rgMixin, MetisRecipeImpl):
 class MetisLmImgBackground(Recipe):
     _name = "metis_lm_img_background"
     _version = "0.1"
-    _author = "Chi-Hung Yan, A*"
-    _email = "chyan@asiaa.sinica.edu.tw"
+    _authors = (authors.YAN,)
     _copyright = "GPL-3.0-or-later"
     _synopsis = "Basic reduction of raw exposures from the {band} imager"
     _description = "Something"
