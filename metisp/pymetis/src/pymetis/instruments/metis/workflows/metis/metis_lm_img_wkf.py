@@ -33,6 +33,7 @@ from .metis_task_functions import setup_lingain_job
 
 lm_img_lingain_task = (task('metis_lm_img_lingain')
                 .with_main_input(detlin_2rg_raw)
+                .with_report("metis_rawdisp", ReportInput.RECIPE_INPUTS)
                 .with_recipe("metis_det_lingain")
                 .with_report("metis_detmon", ReportInput.RECIPE_INPUTS_OUTPUTS)
                 .with_job_processing(setup_lingain_job)

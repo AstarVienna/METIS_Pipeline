@@ -29,6 +29,7 @@ from .metis_task_functions import setup_lingain_job
 
 n_img_lingain_task = (task('metis_n_img_lingain')
                 .with_recipe("metis_det_lingain")
+                .with_report("metis_rawdisp", ReportInput.RECIPE_INPUTS)
                 .with_report("metis_detmon", ReportInput.RECIPE_INPUTS_OUTPUTS)
                 .with_main_input(detlin_geo_raw)
                 .with_job_processing(setup_lingain_job)
