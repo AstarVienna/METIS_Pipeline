@@ -6,6 +6,7 @@ from edps.generator.time_range import (
     QUARTERLY,
     UNLIMITED,
 )
+from . import metis_match_functions as mmf
 from . import metis_keywords as metis_kwd
 from .metis_classification import (
     ao_psf_model_class,
@@ -97,31 +98,33 @@ instrument_setup = [metis_kwd.instrume] + setup
 detlin_2rg_raw = (data_source()
             .with_classification_rule(detlin_2rg_raw_class)
             .with_grouping_keywords(["tpl.start","det1.mode"])
-            .with_match_keywords(["instrume"], level=0, time_range=ONE_MONTH)
-            .with_match_keywords(["instrume"], level=2, time_range=QUARTERLY)
-            .with_match_keywords(["instrume"], level=3, time_range=UNLIMITED)
+            .with_match_keywords(["instrume","det1.mode"], level=0, time_range=ONE_MONTH)
+            .with_match_keywords(["instrume","det1.mode"], level=2, time_range=QUARTERLY)
+            .with_match_keywords(["instrume","det1.mode"], level=3, time_range=UNLIMITED)
             .build())
 
 dark_2rg_raw = (data_source()
             .with_classification_rule(dark_2rg_raw_class)
-            .with_grouping_keywords(["tpl.start","det.ndit","det.dit","det1.mode"])
-            .with_match_keywords(["instrume"], level=0, time_range=ONE_DAY)
-            .with_match_keywords(["instrume"], level=2, time_range=ONE_MONTH)
-            .with_match_keywords(["instrume"], level=3, time_range=UNLIMITED)
+            .with_grouping_keywords(["tpl.start","det.dit","det1.mode"])
+            .with_match_keywords(["instrume","det1.mode"], level=0, time_range=ONE_DAY)
+            .with_match_keywords(["instrume","det1.mode"], level=2, time_range=ONE_MONTH)
+            .with_match_keywords(["instrume","det1.mode"], level=3, time_range=UNLIMITED)
             .build())
 
 lm_flat_lamp_raw = (data_source()
             .with_classification_rule(lm_flat_lamp_raw_class)
-            .with_match_keywords(["instrume"], level=0, time_range=ONE_DAY)
-            .with_match_keywords(["instrume"], level=2, time_range=ONE_WEEK)
-            .with_match_keywords(["instrume"], level=3, time_range=UNLIMITED)
+            .with_grouping_keywords(["tpl.start","det1.mode"])
+            .with_match_keywords(["instrume","det1.mode"], level=0, time_range=ONE_DAY)
+            .with_match_keywords(["instrume","det1.mode"], level=2, time_range=ONE_WEEK)
+            .with_match_keywords(["instrume","det1.mode"], level=3, time_range=UNLIMITED)
             .build())
 
 lm_flat_twilight_raw = (data_source()
             .with_classification_rule(lm_flat_twilight_raw_class)
-            .with_match_keywords(["instrume"], level=0, time_range=ONE_DAY)
-            .with_match_keywords(["instrume"], level=2, time_range=ONE_WEEK)
-            .with_match_keywords(["instrume"], level=3, time_range=UNLIMITED)
+            .with_grouping_keywords(["tpl.start","det1.mode"])
+            .with_match_keywords(["instrume","det1.mode"], level=0, time_range=ONE_DAY)
+            .with_match_keywords(["instrume","det1.mode"], level=2, time_range=ONE_WEEK)
+            .with_match_keywords(["instrume","det1.mode"], level=3, time_range=UNLIMITED)
             .build())
 
 lm_distortion_raw = (data_source()
@@ -166,7 +169,7 @@ detlin_geo_raw = (data_source()
 
 dark_geo_raw = (data_source()
             .with_classification_rule(dark_geo_raw_class)
-            .with_grouping_keywords(["det.ndit","det.dit"])
+            .with_grouping_keywords(["tpl.start","det.ndit","det.dit","det2.mode"])
             .with_match_keywords(["instrume"], level=0, time_range=ONE_DAY)
             .with_match_keywords(["instrume"], level=2, time_range=ONE_MONTH)
             .with_match_keywords(["instrume"], level=3, time_range=UNLIMITED)
@@ -240,7 +243,7 @@ detlin_ifu_raw = (data_source()
 
 dark_ifu_raw = (data_source()
             .with_classification_rule(dark_ifu_raw_class)
-            .with_grouping_keywords(["det.ndit","det.dit"])
+            .with_grouping_keywords(["tpl.start","det.ndit","det.dit"])
             .with_match_keywords(["instrume"], level=0, time_range=ONE_DAY)
             .with_match_keywords(["instrume"], level=2, time_range=ONE_MONTH)
             .with_match_keywords(["instrume"], level=3, time_range=UNLIMITED)
@@ -287,7 +290,8 @@ ifu_sci_raw = (data_source()
 
 persistence_map = (data_source()
                      .with_classification_rule(persistence_map_class)
-                     .with_match_keywords(["simple"])
+                     #.with_match_keywords(["instrument"])
+                     .with_match_function(mmf.match_tech_raw)
                      .build())
 
 pinhole_table = (data_source()

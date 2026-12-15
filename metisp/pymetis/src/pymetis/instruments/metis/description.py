@@ -41,6 +41,7 @@ class Metis(InstrumentDescription):
         HOT = 1 << 2                        # hot pixel
 
         # det_lingain
+        SATURATED = 1 << 3                  # exceeding the saturation limit in ADU
         TOO_FEW_SAMPLES = 1 << 4
         UNDERDETERMINED = 1 << 5            # underdetermined for fit
         CONVERGENCE_FAILURE = 1 << 6        # failed to converge in linearity determination

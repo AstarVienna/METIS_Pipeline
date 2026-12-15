@@ -19,7 +19,6 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 from pymetis.engine.core.parameter import ParameterList
 from pymetis.engine.dataitems import DataItem, Hdu, PipelineProductSet
-from pymetis.engine.inputs import SinglePipelineInput
 from pymetis.engine.qc import QcParameterSet
 from pymetis.engine.recipes import Recipe
 from pymetis.engine.core.functions.dummy import create_dummy_header, create_dummy_table
@@ -47,11 +46,11 @@ class MetisImgAdiCgrphImpl(RawImageProcessor, MetisRecipeImpl):
         class RawInput(RawInput):
             Item = dataitems.SciCalibrated
 
-        class ThroughputInput(SinglePipelineInput):
-            Item = dataitems.SciThroughput
+        #class ThroughputInput(SinglePipelineInput): # TODO FIX
+         #   Item = dataitems.SciThroughput
 
         raw: RawInput
-        throughput: ThroughputInput
+        #throughput: ThroughputInput # TODO FIX
 
     class ProductSet(PipelineProductSet):
         SciCalibrated = dataitems.AdiCalibrated

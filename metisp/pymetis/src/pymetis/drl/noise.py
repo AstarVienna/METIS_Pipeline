@@ -18,7 +18,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 """
 
 import math
-
+import copy
 import numpy as np
 
 import cpl
@@ -32,6 +32,85 @@ from hdrl.core import Image as HdrlImage, ImageList as HdrlImageList
 
 from pymetis.drl.image import zeros_like
 
+def estimate_noise_new(
+        image: CplImage,
+        read_noise: float,
+        ipc: float,
+        gain: float,
+        ndits: float,
+    ) -> HdrlImage:
+    """
+    Generate an HdrlImage including noise estimate from raw CplImage and detector parameters.
+
+    Parameters
+    ----------
+    image : CplImage
+        raw image to convert into noise map [ADU]
+    read_noise: float
+        read noise [electrons]
+    ipc: float
+        Correction factor to correct for IPC smoothened noise. [-]
+    gain: float
+        gain [e/ADU]
+    ndit: float
+        NDIT to compensate for averaged noise [s]
+
+    Returns
+    -------
+    image_err : HdrlImage
+
+    """
+    noise=copy.deepcopy(image)
+    noise.abs() # force positive values, ugly but readnoise will dominate at low flux anyway. crires does the same. potential overestimation of noise of about 1-2% in the low flux regime
+    noise.multiply_scalar(gain) # multiply with the gain, this is now equal to the variance of the shot noise
+            # TODO correct at this step for the IPC impact on shot noise with a multiplication or division, check what the sign is
+    noise.multiply_scalar(ipc)
+    noise.add_scalar(read_noise**2) # add variance of the read noise in electrons
+    noise.power(0.5) # sqrt to get the total noise in electrons
+    noise.divide_scalar(np.sqrt(ndits)) # noise is smaller due to averaging down with NDIT integrations per file
+    noise.divide_scalar(gain) # back to ADU, will convert to electrons later
+
+    return HdrlImage(image, noise)
+
+def estimate_noise_list_new(
+        images: CplImageList | CplImage,
+        read_noise: float,
+        ipc: float,
+        gain: float,
+        ndits: np.ndarray,
+) -> HdrlImageList | HdrlImage:
+    """
+    Generate an HdrlImageList or HdrlImage including noise estimates from raw CplImage or CplImageLists and detector parameters.
+
+    Parameters
+    ----------
+    images : CplImage | CplImageList
+        raw image(s) to convert [ADU]
+    read_noise: float
+        read noise [electrons]
+    ipc: float
+        Correction factor to correct for interpixel-capacitance-smoothened noise [-]
+    gain: float
+        gain [e/ADU]
+    ndits: numpy.ndarray
+        NDITs to compensate for averaged noise [s]
+
+    Returns
+    -------
+    images_errs : HdrlImage | HdrlImageList
+
+    """
+
+    if isinstance(images, CplImageList):
+        images_errs = HdrlImageList()
+        for i_frame in range(len(images)):
+            images_errs.append(estimate_noise_new(image=images[i_frame], read_noise=read_noise, ipc=ipc, gain=gain, ndits=ndits[i_frame]))
+    elif isinstance(images, CplImage):
+        images_errs = estimate_noise_new(image=images, read_noise=read_noise, ipc=ipc, gain=gain, ndits=ndits)
+    else:
+        raise ValueError(f"Unknown input type {type(images)}")
+
+    return images_errs
 
 def estimate_noise(
         image: CplImage,

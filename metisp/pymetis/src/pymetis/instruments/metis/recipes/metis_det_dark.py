@@ -28,8 +28,11 @@ from typing import Dict, Any
 import cpl
 from cpl.core import Msg
 
+from hdrl.core import ImageList as HdrlImageList
+
 from pymetis.drl.combine import combine_images
-from pymetis.drl.noise import estimate_noise_list, calculate_outliers, calculate_outliers_sequence
+from pymetis.drl.noise import estimate_noise_list_new, calculate_outliers, calculate_outliers_sequence
+from pymetis.drl.lingain import correct_nonlinearity, correct_gain, limit_flux
 from pymetis.engine.core.classes.image import EnhancedImage
 from pymetis.engine.core.parameter import ParameterList, ParameterEnum, ParameterValue
 
@@ -42,7 +45,7 @@ from pymetis.instruments.metis.description import Metis
 
 from pymetis.instruments.metis.recipes.prefab.persistence import PersistenceCorrectionMixin
 from pymetis.instruments.metis.inputs import (RawInput, BadPixMapInput, PersistenceMapInput,
-                                              GainMapInput, OptionalInputMixin)
+                                              GainMapInput, OptionalInputMixin, LinearityInput)
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab import RawImageProcessor
 
@@ -85,6 +88,9 @@ class MetisDetDarkImpl(PersistenceCorrectionMixin, RawImageProcessor, MetisRecip
         class GainMapInput(OptionalInputMixin, GainMapInput):
             pass
 
+        class LinearityInput(OptionalInputMixin, LinearityInput):
+            pass
+
         # Finally, we bind every input class to an instance attribute. `__init__` creates
         # `self.raw`, `self.persistence_map`, ... as instances of the annotated classes;
         # this is what `process()` accesses via `self.inputset.raw` etc.
@@ -93,6 +99,7 @@ class MetisDetDarkImpl(PersistenceCorrectionMixin, RawImageProcessor, MetisRecip
         persistence_map: PersistenceMapInput
         bad_pix_map: BadPixMapInput
         gain_map: GainMapInput
+        linearity: LinearityInput
 
         #class LinearityInput(OptionalInputMixin, LinearityInput):
         #    pass
@@ -167,39 +174,81 @@ class MetisDetDarkImpl(PersistenceCorrectionMixin, RawImageProcessor, MetisRecip
 
         raw_images = self.inputset.raw.load_data(extension=f'DET{detector:1d}.DATA')
 
-        # load raw data
+        ndits=[]
+        headers=[]
 
-        Msg.info(self.__class__.__qualname__, "Pretending to load DETLIN")
+        for i_frame in range(len(raw_images)):
+            header = cpl.core.PropertyList.load(self.inputset.raw.frameset[i_frame].file, 0)
+            headers.append(header)
+            ndits.append(header['ESO DET NDIT'].value)
 
-        # TODO add detlin stuff
-        
-        Msg.info(self.__class__.__qualname__, "Faking a gain map and badpix map")
+        ndits=np.array(np.float64(ndits))
 
-        #TODO optional badpix map
+        Msg.info(self.__class__.__qualname__,
+                 "Loading Gain values")
 
-        # fake the gain at the moment by setting to 1 TODO real version
-        gain = cpl.core.Image.zeros_like(raw_images[0])
-        gain.add_scalar(1)
-    
-        raw_images = self.correct_gain(raw_images, gain)
+        gain_table = self.inputset.gain_map.load_data(extension=f'DET{detector:1d}.SCI')
+        gain=gain_table['gain'][0][0] # unpack value from table
+        gain_err=gain_table['gain_err'][0][0] # unpack value from table
+
+        Msg.info(self.__class__.__qualname__,
+                 f"Loaded gain {gain} +- {gain_err} e/ADU")
+
+        Msg.info(self.__class__.__qualname__,
+                 "Loading Linearity Map")
+
+        linearity_sci = self.inputset.linearity.load_data(extension=f'DET{detector:1d}.SCI') # this is a CplImageList with polynomial coeffs.
+        linearity_err = self.inputset.linearity.load_data(extension=f'DET{detector:1d}.ERR') # this is a CplImageList with the errors
+        linearity_dq = self.inputset.linearity.load_data(extension=f'DET{detector:1d}.DQ') # this is a CplImageList with the BPM
+        linearity_hdrl = HdrlImageList(linearity_sci,linearity_err) # this is an HdrlImageList TODO apply DQ image ?
+
+        linearity_bpm_bool = cpl.core.Mask((linearity_dq.as_array().astype("int32") & ~(1 << 16)).astype(bool))
+        linearity_edge_bool = cpl.core.Mask((linearity_dq.as_array().astype("int32") & (1 << 16)).astype(bool))
+        linearity_bpm = cpl.core.Mask(linearity_bpm_bool) # this is too simple. some pixels are really bad, others can still be used
+        for lin in linearity_hdrl:
+            lin.reject_from_mask(linearity_bpm) # apply BPM of linearity DQ to all linearity components
+
         # raw_images = self.correct_persistence(raw_images) # currently fails
 
         #linearity_map = self.inputset.linearity.load_data(extension=rf'DET{detector:1d}.SCI')
         #raw_images = self.correct_nonlinearity(raw_images, linearity_map)
 
+        # calculate read noise in ADU
         if len(raw_images) > 1:
             Msg.info(self.__class__.__qualname__,
-                     f"Calculating read noise from {len(raw_images)} raw dark frames")
-            diff = cpl.core.Image(raw_images[0])
+                     f"Calculating read noise from {2} out of {len(raw_images)} raw dark frames")
+            diff = raw_images[0].duplicate()
             diff.subtract(raw_images[1])
-            read_noise = cpl.drs.detector.get_noise_window(diff, None)
+
+            read_noise = cpl.drs.detector.get_noise_window(diff_image=diff, zone_def=None)/np.sqrt((1./ndits[0])+(1./ndits[1])) # the full image can be used in this case. need to multiply by sqrt NDIT (taking into account potentially varying NDITs). Variance of a subtraction is the variances added together. The variance of an NDIT averaged image is NDIT smaller than the variance for one image.
+            # TODO note that for the IMG_N data there is likely a significant dark current component of the noise that needs to be accounted for.
+            #Following the API a difference frame will have sqrt(2) the noise of a single frame. The zone_def parameter doesn't work in pycpl 1.0.4. Can use a workaround with diff.extract
+            Msg.info(self.__class__.__qualname__,
+                     f"Readnoise is {read_noise[0]} ADU")
+
         else:
             Msg.warning(self.__class__.__qualname__,
                         "Cannot calculate actual read noise as there is only one raw image")
             read_noise = (0, 0)
+            # TODO probably should require at least 2 dark frames because setting the read noise to 0 gives issues down the line with noise calculations. at least 3 frames so there is a real stddev to calculate for the QC parameters.
 
-        # turn the raw images into HDRL images with an initial noise estimate
-        raw_images_hdrl = estimate_noise_list(raw_images, read_noise[0])
+        # truncate the fluxes in ADU to a limit. flag saturated pixels.
+        raw_images, mask_sat = limit_flux(raw_images, satlimit=20000) # TODO set satlimit based on detector + readoutmode / user input
+
+        # turn the raw images into HDRL ImageList with an initial noise estimate
+        raw_images_hdrl = estimate_noise_list_new(images=raw_images, gain=gain, read_noise=read_noise[0]*gain, ndits=ndits, ipc=1.) # TODO set IPC based on detector
+
+        # correct linearity
+        raw_images_hdrl = correct_nonlinearity(raw_images_hdrl, linearity_hdrl)
+
+        # apply gain
+        raw_images_hdrl = correct_gain(raw_images_hdrl, (gain,gain_err))
+
+        # optional add external badpix map
+        # TODO
+
+        # correct persistence
+        # TODO raw_images = self.correct_persistence(raw_images) # currently fails
 
         combined_image = combine_images(raw_images_hdrl, self.stacking_method)
 
@@ -218,6 +267,8 @@ class MetisDetDarkImpl(PersistenceCorrectionMixin, RawImageProcessor, MetisRecip
 
         output.dq.add(mask_hot, Metis.MaskFlags.HOT)
         output.dq.add(mask_cold, Metis.MaskFlags.COLD)
+        output.dq.add(cpl.core.Mask(linearity_edge_bool), Metis.MaskFlags.EDGE)
+        # TODO define and add general flags, for instance which pixels are under the detector mask.
 
         # get noisy pixels: we may need to revisit whether this is a good thing to do later TODO
         
@@ -318,7 +369,7 @@ class MetisDetDark(Recipe):
     # Fill in recipe information for `pyesorex`. These are required and checked by `pyesorex`.
     _name = "metis_det_dark"
     _version = "0.1"
-    _author = "Hugo Buddelmeijer, A*"
+    _author = "Jennifer Karr, A*, ASIAA"
     _email = "hugo@buddelmeijer.nl"
     _synopsis = "Create a master dark"
     _description = (
@@ -329,9 +380,11 @@ class MetisDetDark(Recipe):
     # for the man page. Later, we would like to be able to compare them directly to DRLD and test for that.
     _matched_keywords: frozenset[str] = frozenset()
     _algorithm = """
-        - Group files by detector and `DIT`, based on header keywords
-        - Call function `metis_determine_dark` for each set of files
-        - Call `metis_update_dark_mask` to flag deviant pixels
+         - Group files by detector `NDIT` and `DIT` and readout mode, based on header keywords
+         - Determine readnoise from a pair of raw images. compensating for ndit.
+         - Correct raw images for linearity and gain
+         - Flat deviant pixels with sigma clipping based on the 3D input list
+         - Combine images with HDRL's collapse_mean, collapse_sigclip, collapse_median. into master dark
     """
 
     # Define the parameters as required by the recipe. Again, this is needed by `pyesorex`.
@@ -347,13 +400,13 @@ class MetisDetDark(Recipe):
             name=f"{_name}.outliers.kappa_low",
             context=_name,
             description="Lower bound for bad pixel clipping, in standard deviations",
-            default=5,
+            default=10,
         ),
         ParameterValue(
             name=f"{_name}.outliers.kappa_high",
             context=_name,
             description="Upper bound for bad pixel clipping, in standard deviations",
-            default=5,
+            default=10,
         ),
     ])
 

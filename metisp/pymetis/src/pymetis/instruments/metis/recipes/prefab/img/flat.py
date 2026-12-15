@@ -26,9 +26,12 @@ import numpy as np
 
 import hdrl, cpl
 
+from hdrl.core import ImageList as HdrlImageList
+
+from pymetis.drl.lingain import correct_gain, correct_nonlinearity
 from pymetis.drl.image import zeros_like
 from pymetis.drl.combine import combine_images_hdrl
-from pymetis.drl.noise import estimate_noise_list, calculate_outliers
+from pymetis.drl.noise import estimate_noise_list_new, calculate_outliers
 from pymetis.engine.core.classes.image import EnhancedImage
 from pymetis.engine.qc import QcParameterSet
 from pymetis.engine.dataitems import DataItem, PipelineProductSet
@@ -100,25 +103,58 @@ class MetisBaseImgFlatTwilightImpl(DarkImageProcessor, MetisRecipeImpl, ABC):
         self.inputset.raw.load_structure()
         raw_images = self.inputset.raw.load_data('DET1.DATA')
 
-        Msg.info(self.__class__.__qualname__, "Pretending to load DETLIN")
+        ndits=[]
+        headers=[]
 
-        # TODO add detlin stuff
+        for i_frame in range(len(raw_images)):
+            header = cpl.core.PropertyList.load(self.inputset.raw.frameset[i_frame].file, 0)
+            headers.append(header)
+            ndits.append(header['ESO DET NDIT'].value)
 
-        Msg.info(self.__class__.__qualname__, "Faking a gain map")
+        ndits=np.array(np.float64(ndits))
+        self.ndits=ndits
 
-        # fake the gain at the moment by setting to 1 TODO real version
-        gain = cpl.core.Image.zeros_like(raw_images[0])
-        gain.add_scalar(1)
+        Msg.info(self.__class__.__qualname__,
+                 "Loading Gain values")
 
-        raw_images = self.correct_gain(raw_images, gain)
-        raw_images = self.correct_persistence(raw_images)
+        gain_table = self.inputset.gain_map.load_data(extension='DET1.SCI')
+        gain=gain_table['gain'][0][0] # unpack value from table
+        gain_err=gain_table['gain_err'][0][0] # unpack value from table
 
-        #linearity_map = self.inputset.linearity.load_data(extension=rf'DET{detector:1d}.SCI')
-        #raw_images = self.correct_nonlinearity(raw_images, linearity_map)
+        self.gain=gain
+        self.gain_err=gain_err
+        self.read_noise=70. # this needs to be grabbed from somewhere. masterdark might not always be available (in case WCU is used?).
+        self.ipc=1. # this needs to be grabbed from METIS description
 
-        # convert the raw images to HDRL image list TODO propogate readnoise somehow
+        Msg.info(self.__class__.__qualname__,
+                 "Loading Linearity Map")
 
-        raw_images_hdrl = estimate_noise_list(raw_images, 0)
+        linearity_sci = self.inputset.linearity.load_data(extension='DET1.SCI') # this is a CplImageList with polynomial coeffs.
+        linearity_err = self.inputset.linearity.load_data(extension='DET1.ERR') # this is a CplImageList with the errors
+        linearity_dq = self.inputset.linearity.load_data(extension='DET1.DQ') # this is a CplImage with the BPM
+        linearity_hdrl = HdrlImageList(linearity_sci,linearity_err) # this is an HdrlImageList
+
+        linearity_bpm_bool = cpl.core.Mask((linearity_dq.as_array().astype("int32") & ~(1 << 16)).astype(bool))
+        linearity_edge_bool = cpl.core.Mask((linearity_dq.as_array().astype("int32") & (1 << 16)).astype(bool))
+        linearity_bpm = cpl.core.Mask(linearity_bpm_bool) # this is too simple. some pixels are really bad, others can still be used
+
+        for lin in linearity_hdrl:
+            lin.reject_from_mask(linearity_bpm) # apply BPM of linearity DQ to all linearity components
+
+        # turn the raw images into HDRL ImageList with an initial noise estimate
+
+        raw_images_hdrl = estimate_noise_list_new(images=raw_images, gain=self.gain, read_noise=self.read_noise*self.gain, ndits=self.ndits, ipc=self.ipc)
+
+        for i,_ in enumerate(raw_images_hdrl):
+            raw_images_hdrl[i].reject_from_mask(linearity_bpm)
+
+        # correct linearity
+        raw_images_hdrl = correct_nonlinearity(raw_images_hdrl, linearity_hdrl)
+
+        # apply gain
+        raw_images_hdrl = correct_gain(raw_images_hdrl, (self.gain, self.gain_err))
+
+        #raw_images = self.correct_persistence(raw_images)
 
         # Subtract the master dark. `subtract_dark` works on the list in place and
         # returns it, so the master flat below is computed from dark-subtracted frames.
@@ -130,9 +166,11 @@ class MetisBaseImgFlatTwilightImpl(DarkImageProcessor, MetisRecipeImpl, ABC):
         # Combine the images in the image list using the image stacking option requested by the user.
         method = self.parameters[f"{self.name}.stacking.method"].value
 
-        # A static mask restricting the statistics to the illuminated portion of
-        # the frame is not used yet; it should eventually be derived from the data.
-        stat_mask = None
+        # create a static mask that only considers the illuminated portion of the frame
+        # set this based on data
+
+        stat_mask = cpl.core.Mask(raw_images_hdrl[0].width, raw_images_hdrl[0].height) # this needs to ignore the outer pixels and anything bad
+        stat_mask[800:1200][800:1200] = True # this needs to be changed to the inverse of the BPM mask ?
 
         # create a method paramter for HDRL
 
@@ -146,13 +184,28 @@ class MetisBaseImgFlatTwilightImpl(DarkImageProcessor, MetisRecipeImpl, ABC):
             raise ValueError(f"Unknown combination method {method!r}")
 
         # create the hdrl.func.Flat instance
-        flat = hdrl.func.Flat(1, 1, hdrl.func.Flat.Mode.FreqHigh)
+        flat = hdrl.func.Flat(1, 1, hdrl.func.Flat.Mode.FreqLow)
 
         # compute the master flat with imglist being an hdrl.core.ImageList
         # holding the images to combine into the master flat
 
         results = flat.compute(raw_images_hdrl, collapse, stat_mask)
         mflat = results.master
+
+        mflat_image=mflat.image.as_array() # grab cpl image, cpl error and bpm mask
+        mflat_err=mflat.error.as_array()
+        mflat_bpm=mflat.mask
+
+        mflat_image[(linearity_dq.as_array().astype("int32") & (1 << 16)).astype(bool)]=1 # replace EDGE values by unity correction
+        mflat_err[(linearity_dq.as_array().astype("int32") & (1 << 16)).astype(bool)]=0 # without error
+
+        mflat_image_cpl=cpl.core.Image(mflat_image) # convert back into cpl image
+        mflat_image_cpl.reject_from_mask(mflat_bpm) # reject pixels based on bpm
+        mflat_error_cpl=cpl.core.Image(mflat_err)
+        mflat_error_cpl.reject_from_mask(mflat_bpm)
+
+        mflat.insert_into(image=mflat_image_cpl, error=mflat_error_cpl,ypos=0,xpos=0) # insert back into hdrl.
+
 
         # `mflat` stays the local working copy for the statistics below; `output`
         # carries the data quality layer that is saved with the product.
@@ -177,6 +230,7 @@ class MetisBaseImgFlatTwilightImpl(DarkImageProcessor, MetisRecipeImpl, ABC):
 
         output.dq.add(mask_hot, Metis.MaskFlags.HOT)
         output.dq.add(mask_cold, Metis.MaskFlags.COLD)
+        output.dq.add(linearity_edge_bool, Metis.MaskFlags.EDGE)
         # The flat combination may have rejected pixels of its own; record them
         # before `reject` overwrites the scratch masks.
         output.dq.add(output.rejected(), Metis.MaskFlags.BAD)
@@ -285,35 +339,79 @@ class MetisBaseImgFlatLampImpl(DarkImageProcessor, MetisRecipeImpl, ABC):
         self.inputset.raw.load_structure()
         raw_images = self.inputset.raw.load_data('DET1.DATA')
 
+        ndits=[]
+        headers=[]
+
+        for i_frame in range(len(raw_images)):
+            header = cpl.core.PropertyList.load(self.inputset.raw.frameset[i_frame].file, 0)
+            headers.append(header)
+            ndits.append(header['ESO DET NDIT'].value)
+
+        ndits=np.array(np.float64(ndits))
+        self.ndits=ndits
+
+        Msg.info(self.__class__.__qualname__,
+                 "Loading Gain values")
+
+        gain_table = self.inputset.gain_map.load_data(extension='DET1.SCI')
+        gain=gain_table['gain'][0][0] # unpack value from table
+        gain_err=gain_table['gain_err'][0][0] # unpack value from table
+
+        self.gain=gain
+        self.gain_err=gain_err
+        self.read_noise=70. # this needs to be grabbed from somewhere. masterdark might not always be available (in case WCU is used?).
+        self.ipc=1. # this needs to be grabbed from METIS description
+
+        Msg.info(self.__class__.__qualname__,
+                 "Loading Linearity Map")
+
+        linearity_sci = self.inputset.linearity.load_data(extension='DET1.SCI') # this is a CplImageList with polynomial coeffs.
+        linearity_err = self.inputset.linearity.load_data(extension='DET1.ERR') # this is a CplImageList with the errors
+        linearity_dq = self.inputset.linearity.load_data(extension='DET1.DQ') # this is a CplImage with the BPM
+        linearity_hdrl = HdrlImageList(linearity_sci,linearity_err) # this is an HdrlImageList
+
+        linearity_bpm_bool = cpl.core.Mask((linearity_dq.as_array().astype("int32") & ~(1 << 16)).astype(bool))
+        linearity_edge_bool = cpl.core.Mask((linearity_dq.as_array().astype("int32") & (1 << 16)).astype(bool))
+        linearity_bpm = cpl.core.Mask(linearity_bpm_bool) # this is too simple. some pixels are really bad, others can still be used
+
+        for lin in linearity_hdrl:
+            lin.reject_from_mask(linearity_bpm) # apply BPM of linearity DQ to all linearity components
+
         Msg.info(self.__class__.__qualname__, "Loading wcu,off images")
 
+
+        raw_images_hdrl = estimate_noise_list_new(images=raw_images, gain=self.gain, read_noise=self.read_noise*self.gain, ndits=self.ndits, ipc=self.ipc)
+
+        for i,_ in enumerate(raw_images_hdrl):
+            raw_images_hdrl[i].reject_from_mask(linearity_bpm)
+
+        # correct linearity
+        raw_images_hdrl = correct_nonlinearity(raw_images_hdrl, linearity_hdrl)
+
+        # apply gain
+        raw_images_hdrl = correct_gain(raw_images_hdrl, (self.gain, self.gain_err))
+
         wcuoff = self.inputset.wcuoff.load_data('DET1.DATA')
-        wcuoff_images_list = estimate_noise_list(wcuoff, 0)
+        wcuoff_images_hdrl = estimate_noise_list_new(images=wcuoff, gain=self.gain, read_noise=self.read_noise*self.gain, ndits=self.ndits, ipc=self.ipc)
+
+        for i,_ in enumerate(wcuoff_images_hdrl):
+            wcuoff_images_hdrl[i].reject_from_mask(linearity_bpm)
+
+
         method = self.parameters[f"{self.name}.stacking.method"].value
+
         # using the same stacking paramter as the flats for now TODO update this
 
+        wcuoff_images_hdrl = correct_nonlinearity(wcuoff_images_hdrl, linearity_hdrl)
+
+        # apply gain
+        wcuoff_images_hdrl = correct_gain(wcuoff_images_hdrl, (self.gain, self.gain_err))
+
         Msg.info(self.__class__.__qualname__, "Creating internal dark from wcu,off images")
-        wcuoff_masterdark = combine_images_hdrl(wcuoff_images_list, method)
+        wcuoff_masterdark = combine_images_hdrl(wcuoff_images_hdrl, method)
 
-        Msg.info(self.__class__.__qualname__, "Pretending to load DETLIN")
 
-        # TODO add detlin stuff
-
-        Msg.info(self.__class__.__qualname__, "Faking a gain map")
-
-        # fake the gain at the moment by setting to 1 TODO real version
-        gain = cpl.core.Image.zeros_like(raw_images[0])
-        gain.add_scalar(1)
-
-        raw_images = self.correct_gain(raw_images, gain)
-        raw_images = self.correct_persistence(raw_images)
-
-        #linearity_map = self.inputset.linearity.load_data(extension=rf'DET{detector:1d}.SCI')
-        #raw_images = self.correct_nonlinearity(raw_images, linearity_map)
-
-        # convert the raw images to HDRL image list TODO propogate readnoise somehow
-
-        raw_images_hdrl = estimate_noise_list(raw_images, 0)
+        #raw_images = self.correct_persistence(raw_images)
 
         # Subtract the master dark. `subtract_dark` works on the list in place and
         # returns it, so the master flat below is computed from dark-subtracted frames.
@@ -327,9 +425,11 @@ class MetisBaseImgFlatLampImpl(DarkImageProcessor, MetisRecipeImpl, ABC):
         # Combine the images in the image list using the image stacking option requested by the user.
         method = self.parameters[f"{self.name}.stacking.method"].value
 
-        # A static mask restricting the statistics to the illuminated portion of
-        # the frame is not used yet; it should eventually be derived from the data.
-        stat_mask = None
+        # create a static mask that only considers the illuminated portion of the frame
+        # set this based on data
+
+        stat_mask = cpl.core.Mask(raw_images_hdrl[0].width, raw_images_hdrl[0].height) # this needs to ignore the outer pixels and anything bad
+        stat_mask[800:1200][800:1200] = True # this needs to be changed to the inverse of the BPM mask ?
 
         # create a method paramter for HDRL
 
@@ -343,13 +443,27 @@ class MetisBaseImgFlatLampImpl(DarkImageProcessor, MetisRecipeImpl, ABC):
             raise ValueError(f"Unknown combination method {method!r}")
 
         # create the hdrl.func.Flat instance
-        flat = hdrl.func.Flat(1, 1, hdrl.func.Flat.Mode.FreqHigh)
+        flat = hdrl.func.Flat(1, 1, hdrl.func.Flat.Mode.FreqLow) # FreqLow with a kernel of 1x1 is the complete flat component. FreqHigh with these parameters is just 1.
 
         # compute the master flat with imglist being an hdrl.core.ImageList
         # holding the images to combine into the master flat
 
-        results = flat.compute(raw_images_hdrl, collapse, stat_mask)
+        results = flat.compute(raw_images_hdrl, collapse, stat_mask) # according to the manual this unassigns the input stack
         mflat = results.master
+
+        mflat_image=mflat.image.as_array() # grab cpl image, cpl error and bpm mask
+        mflat_err=mflat.error.as_array()
+        mflat_bpm=mflat.mask
+
+        mflat_image[(linearity_dq.as_array().astype("int32") & (1 << 16)).astype(bool)]=1 # replace EDGE values by unity correction
+        mflat_err[(linearity_dq.as_array().astype("int32") & (1 << 16)).astype(bool)]=0 # without error
+
+        mflat_image_cpl=cpl.core.Image(mflat_image) # convert back into cpl image
+        mflat_image_cpl.reject_from_mask(mflat_bpm) # reject pixels based on bpm
+        mflat_error_cpl=cpl.core.Image(mflat_err)
+        mflat_error_cpl.reject_from_mask(mflat_bpm)
+
+        mflat.insert_into(image=mflat_image_cpl, error=mflat_error_cpl,ypos=0,xpos=0) # insert back into hdrl.
 
         # `mflat` stays the local working copy for the statistics below; `output`
         # carries the data quality layer that is saved with the product.
@@ -374,6 +488,7 @@ class MetisBaseImgFlatLampImpl(DarkImageProcessor, MetisRecipeImpl, ABC):
 
         output.dq.add(mask_hot, Metis.MaskFlags.HOT)
         output.dq.add(mask_cold, Metis.MaskFlags.COLD)
+        output.dq.add(linearity_edge_bool, Metis.MaskFlags.EDGE)
         # The flat combination may have rejected pixels of its own; record them
         # before `reject` overwrites the scratch masks.
         output.dq.add(output.rejected(), Metis.MaskFlags.BAD)

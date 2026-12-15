@@ -33,7 +33,9 @@ class BasicReduced(ImageDataItem, abstract=True):
     _oca_keywords = frozenset({'PRO.CATG', 'INS.OPTI3.NAME', 'INS.OPTI9.NAME', 'INS.OPTI10.NAME', 'DRS.FILTER'})
 
     _schema = ImageDataItem.EMPTY_PRIMARY | {
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
+        'DET1.ERR': Image,
+        'DET1.DQ': Image,
     }
 
 
@@ -65,7 +67,9 @@ class Calibrated(ImageDataItem, abstract=True):
     _oca_keywords = frozenset({'PRO.CATG', 'DRS.FILTER'})
 
     _schema = ImageDataItem.EMPTY_PRIMARY | {
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
+        'DET1.ERR': Image,
+        'DET1.DQ': Image,
     }
 
 
@@ -116,5 +120,7 @@ class NSciRestored(BandNMixin, ImageDataItem):
     _oca_keywords = frozenset({'PRO.CATG', 'DRS.FILTER'})
 
     _schema = ImageDataItem.EMPTY_PRIMARY | {
-        'DET1.DATA': Image,
+        'DET1.SCI': Image,
+        'DET1.ERR': Image,
+        'DET1.DQ': Image,
     }

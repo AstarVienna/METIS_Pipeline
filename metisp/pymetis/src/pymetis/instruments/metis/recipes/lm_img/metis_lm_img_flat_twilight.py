@@ -33,7 +33,7 @@ class MetisLmImgFlatTwilightImpl(PersistenceCorrectionMixin, BandLmMixin, Detect
 class MetisLmImgFlatTwilight(Recipe):
     _name = "metis_lm_img_flat_twilight"
     _version = "0.1"
-    _author = "A*"
+    _author = "Jennifer Karr, A*, ASIAA"
     _email = "hugo@buddelmeijer.nl"
     _synopsis = "Create master flat for L/M band detectors"
     _description = "Prototype to create a master flat for L/M band"
