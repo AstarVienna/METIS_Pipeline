@@ -31,7 +31,7 @@ from pymetis.engine.recipes import Recipe
 from pymetis.engine.inputs import SinglePipelineInput
 
 from pymetis.drl.combine import combine_images
-from pymetis.drl.trace import traces_from_table
+from pymetis.drl.trace import traces_from_table, Trace
 from pymetis.drl.wavecal import (SliceSolution, build_wavelength_map, linear_solution,
                                  solutions_to_table, solve_slice)
 
@@ -46,19 +46,12 @@ from pymetis.instruments.metis.recipes.prefab import DarkImageProcessor
 from pymetis.instruments.metis import dataitems
 
 # Fallback wavelength coverage in microns. -- still probably not correct....
-# I have got these by following the rectification scopesim tutorial, and 
-# getting the first and last element in the "lam" array 
-FALLBACK_WAVELENGTH_START = 4.1997651
-FALLBACK_WAVELENGTH_END = 2.9
+# I have got these by simulating a few frames with the WCU tunable lasers and doing a 
+# crude linear poly fit to the centres of the lines, which I found by eye. 
+# I have made it indexed by INS MODE, but probs a better way
+FALLBACK_WAVELENGTH_START = {'LSS_M' : 5.26395, 'LSS_L' : 4.2725}
+FALLBACK_WAVELENGTH_END = {'LSS_M' : 4.40707, 'LSS_L' : 2.7669}
 
-FALLBACK_WAVELENGTH_END = 2.79
-FALLBACK_WAVELENGTH_START = 4.39
-
-#FALLBACK_WAVELENGTH_START = 5.47 
-#FALLBACK_WAVELENGTH_END = 4.29
-
-#FALLBACK_WAVELENGTH_START = 5.2
-#FALLBACK_WAVELENGTH_END = 4.5
 
 class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, MetisRecipeImpl):
     class InputSet(DarkImageProcessor.InputSet):
@@ -211,8 +204,12 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
             
             return linear_solution(centre - width / 2, centre + width / 2, ncol)
 
-        return linear_solution(FALLBACK_WAVELENGTH_START,
-                               FALLBACK_WAVELENGTH_END,
+        # At the moment I am getting the band like this, but should i be doing some kind of mixin magic
+        # Could cause weird errors if the header is missing or has a typo
+        ins_mode = header['ESO INS MODE'].value.upper()
+
+        return linear_solution(FALLBACK_WAVELENGTH_START.get(ins_mode, 0),
+                               FALLBACK_WAVELENGTH_END.get(ins_mode, 0),
                                ncol)
 
     
@@ -230,44 +227,32 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
                    name=det)
 
 
-    def _slit_height(self, traces: list) -> list[float]:
+    def _slit_height(self, traces: list[Trace]) -> list[float]:
         """
-        Cross-dispersion extent to extract for each slice, in pixels.
-
-        Prefers the extent measured on the distortion frame and stored in the table.
-        Only when a table predates those columns does this fall back on the spacing of
-        neighbouring slices scaled by `slices.fill_factor` -- that spacing includes the
-        unilluminated gap between slices, and painting a wavelength into the gaps would
-        make `metis_ifu_rsrf` treat those pixels as valid data.
-
-        The measured extent is the width at half maximum, so the slice carries signal a
-        little beyond it. `slices.broadening` widens the extracted band to cover those
-        wings, because a pixel left without a wavelength is a pixel `metis_ifu_rsrf`
-        cannot use. The broadened band is capped at the distance to the nearest
-        neighbour, which is the point at which it would start describing the wrong slice.
+        Cross-dispersion extent to extract for each the slit, in pixels.
 
         Returns
         -------
         list[float]
             One height per trace, in the order given.
         """
-        measured = [t for t in traces if t.has_edges]
-        broadening = float(self.parameters[f"{self.name}.slices.broadening"].value)
+        if len(traces) != 1:
+            raise ValueError(f"Expected exactly one trace in the trace table, but got "
+                             f"{len(trace)}")
+        trace = traces[0]
+        measured = trace.has_edges
 
-        def broadened(trace) -> float:
-            """Measured extent, widened to catch the wings but not the neighbour."""
+        if not measured:
+            raise ValueError(f"Slit edges not measured in the trace table; cannot determine height.")
+
+        else:
             mid = 0.5 * (trace.column_range[0] + trace.column_range[1])
-            extent = float(trace.height_at_x(mid)) * (1.0 + broadening)
-            return extent
-
-        if len(measured) == len(traces):
-            heights = [broadened(t) for t in traces]
+            extent = float(trace.height_at_x(mid)) 
             Msg.info(self.__class__.__qualname__,
-                     f"Using the measured slice extent from the distortion table for all "
-                     f"{len(traces)} slices, broadened by {broadening:.0%} to "
-                     f"a median of {float(np.median(heights)):.1f} px")
-            return heights
-
+                     f"Using the measured trace extent from the trace table")
+            # return in a list because it will be input to common functions with IFU 
+            # which need to be looping
+            return [extent]
 
     # TODO - change to LSS version
     def _collect_qc(self, output: list[dict]) -> cpl.core.PropertyList:
