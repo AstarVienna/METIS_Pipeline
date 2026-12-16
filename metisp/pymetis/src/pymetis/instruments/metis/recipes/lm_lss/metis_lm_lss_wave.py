@@ -33,6 +33,7 @@ from pymetis.engine.inputs import SinglePipelineInput
 
 from pymetis.drl.combine import combine_images
 from pymetis.drl.trace import traces_from_table, Trace
+from pymetis.drl.slit_model import slit_model_from_table
 from pymetis.drl.wavecal import (SliceSolution, build_wavelength_map, linear_solution,
                                  solutions_to_table, solve_slice)
 
@@ -44,7 +45,6 @@ from pymetis.instruments.metis.inputs.common import (WcuOffInput, OptionalInputM
 from pymetis.instruments.metis.mixins import BandLmMixin, Detector2rgMixin
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab import DarkImageProcessor
-from pymetis.instruments.metis.recipes.prefab.lss.trace import _get_det_number
 from pymetis.instruments.metis import dataitems
 
 # Fallback wavelength coverage in microns. -- still probably not correct....
@@ -377,11 +377,15 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
 
         heights = self._slit_height(traces)
 
+        slit_model_table =self.inputset.trace_table.load_data(extension='SLIT_MODEL')
+        slit_model = slit_model_from_table(slit_model_table)
+
         solutions = [
             solve_slice(image, trace,
                         wavelengths=wavelengths,
                         height=height,
                         approximate=approximate,
+                        slit_model=slit_model,
                         **solve_parameters)
             for trace, height in zip(traces, heights)
         ]
@@ -403,7 +407,7 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
 
         output = {
             'HDU': self._wavelength_hdu(wavelength_map, det),
-            'TABLE': solutions_to_table(solutions),
+            'TABLE': solutions_to_table(sol),
             'solutions': solutions,
             'lines': [line for s in solutions for line in s.lines],
         }
