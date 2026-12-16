@@ -17,6 +17,7 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 """
 import copy
+import re 
 
 import cpl
 from cpl.core import Msg
@@ -43,6 +44,7 @@ from pymetis.instruments.metis.inputs.common import (WcuOffInput, OptionalInputM
 from pymetis.instruments.metis.mixins import BandLmMixin, Detector2rgMixin
 from pymetis.instruments.metis.recipes.base import MetisRecipeImpl
 from pymetis.instruments.metis.recipes.prefab import DarkImageProcessor
+from pymetis.instruments.metis.recipes.prefab.lss.trace import _get_det_number
 from pymetis.instruments.metis import dataitems
 
 # Fallback wavelength coverage in microns. -- still probably not correct....
@@ -119,6 +121,44 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
             _description_template = "Flux level of the interorder background"
             _comment = None
 
+    # TODO - this will be used in lots of places, can probably go somewhere common
+    @staticmethod
+    def _get_det_number(inputset) -> int:
+        """
+        Detector number of the raw frames, from their DET<n>.DATA extension names.
+
+        Every frame must have exactly one DET<n>.DATA extension, and all frames the
+        same n.
+
+        Raises
+        ------
+        cpl.core.BadFileFormatError
+            If a frame has no DET<n>.DATA extension, or more than one.
+        cpl.core.IllegalInputError
+            If the frames are from different detectors.
+        """
+        pattern = re.compile(r'DET(\d+)\.DATA')
+        inputset.load_structure()
+
+        dets = []
+        for item in inputset.items:
+            found = [int(m.group(1)) for name in item.hdus if (m := pattern.fullmatch(name))]
+            if len(found) != 1:
+                raise cpl.core.BadFileFormatError(
+                    f"{item.filename}: expected one DET<n>.DATA extension, found {found}")
+            dets.append(found[0])
+
+        # All frames must be from the same detector
+        if len(set(dets)) > 1:
+            raise cpl.core.IllegalInputError(
+                f"All raw frames must be from the same detector, found {dets}")
+
+        if not dets:
+            raise cpl.core.BadFileFormatError(
+                "No frames found with an extension named 'DET<NUMBER>.DATA'"
+            )
+
+        return dets[0]
 
     def _raw_header(self) -> cpl.core.PropertyList:
         """Primary header of the first raw frame, cached for keyword lookups."""
@@ -311,8 +351,7 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
         wavelengths = self._laser_wavelengths()
         solve_parameters = self._solve_parameters()
 
-        # TODO - hard coded in detector number
-        det = 1
+        det =  self._get_det_number(self.inputset.raw)
 
         raw_images = self.inputset.raw.use().load_data(extension=rf'DET{det}.DATA')
         combined_image = combine_images(raw_images, method)
