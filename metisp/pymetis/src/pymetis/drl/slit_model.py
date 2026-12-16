@@ -64,11 +64,14 @@ class SlitModel:
     rms: float = float("nan")
     redchisq: float = float("nan")
 
-    def y_at(self, x: float, s: float) -> float:
-        """ Cross-dispersion position of slit position `s` at column `x`. """
-        value, _gradient = self.polynomial.eval_2d(float(x), float(s))
-        return value
-
+    def y_at(self, x: np.ndarray | float, s: float) -> np.ndarray | float:
+        """
+        Cross-dispersion position of slit position `s` at column(s) `x`.
+        """
+        coefficients = np.asarray(self.coefficients_at(s), dtype=float)   # low-order first
+        y = np.polynomial.polynomial.polyval(np.asarray(x, dtype=float), coefficients)
+        return float(y) if np.ndim(y) == 0 else y
+    
     def polynomial_at(self, s: float) -> cpl.core.Polynomial:
         """ The trace at slit position `s` as a 1D CPL polynomial in x. """
         constant = cpl.core.Polynomial(1)
