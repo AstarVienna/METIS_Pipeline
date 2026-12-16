@@ -238,3 +238,22 @@ def slit_model_to_table(model: SlitModel) -> cpl.core.Table:
         table['POWER_S', row] = j
         table['COEFF', row] = model.polynomial.get_coeff([i, j])
     return table
+
+
+def slit_model_from_table(table: cpl.core.Table,
+                          column_range: tuple[int, int],
+                          s_range: tuple[float, float] = (0.0, 1.0)) -> SlitModel:
+    """
+    Rebuild a `SlitModel` from the table `slit_model_to_table` writes.
+
+    The table carries only the coefficients, so `column_range` (e.g. the slit trace's)
+    and `s_range`.
+    """
+    powers_x = [int(table['POWER_X', row][0]) for row in range(len(table))]
+    powers_s = [int(table['POWER_S', row][0]) for row in range(len(table))]
+    polynomial = cpl.core.Polynomial(2)
+    for row, (i, j) in enumerate(zip(powers_x, powers_s)):
+        polynomial.set_coeff([i, j], float(table['COEFF', row][0]))
+    return SlitModel(polynomial=polynomial,
+                     degree_x=max(powers_x), degree_s=max(powers_s),
+                     column_range=tuple(column_range), s_range=tuple(s_range))
