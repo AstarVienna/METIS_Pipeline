@@ -27,7 +27,7 @@ from pymetis.drl.trace import (measure_trace_edges, trace, traces_to_table,
                                collect_trace_parameters,
                                slit_positions_from_edge_traces)
 from pymetis.drl.trace_model import Trace
-from pymetis.drl.slit_model import fit_slit_model, slit_model_to_table, SlitModel
+from pymetis.drl.slit_model import fit_slit_model, slit_model_to_hdu, SlitModel
 
 
 from pymetis.engine.dataitems import DataItem, Hdu, PipelineProductSet
@@ -434,11 +434,7 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
             degree_s=int(self.parameters[f"{self.name}.slit.degree"].value), # could move this into trace parameters, but would break IFU at the mo
         )
 
-        kept = [k for k in range(len(pinh_traces)) if k not in slit_model.rejected]
-        slit_rms = float(np.sqrt(np.mean(np.asarray(residuals)[kept] ** 2)))
-        if slit_model.rejected:
-            Msg.warning(self.__class__.__qualname__,
-                        f"Rejected point-source traces {slit_model.rejected} from the slit model")
+        slit_rms = float(np.sqrt(np.mean(np.asarray(residuals) ** 2)))
         Msg.info(self.__class__.__qualname__, f"Slit model rms = {slit_rms:.3f} px")
 
         # Storing pinhole traces as table for saving, only if recipe run in debug mode
@@ -472,7 +468,7 @@ class MetisLssTraceImpl(DarkImageProcessor, MetisRecipeImpl):
         product_trace_table = self.ProductSet.TraceTable(
             primary_header,
             Hdu(create_dummy_header(), slit_table, name='SLIT'),
-            Hdu(create_dummy_header(), slit_model_to_table(slit_model), name='SLIT_MODEL'),
+            slit_model_to_hdu(slit_model, name='SLIT_MODEL'),
         )
 
         products = {product_trace_table}
