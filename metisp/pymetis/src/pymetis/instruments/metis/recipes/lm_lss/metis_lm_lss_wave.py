@@ -33,7 +33,7 @@ from pymetis.engine.inputs import SinglePipelineInput
 
 from pymetis.drl.combine import combine_images
 from pymetis.drl.trace import traces_from_table, Trace
-from pymetis.drl.slit_model import slit_model_from_table
+from pymetis.drl.slit_model import slit_model_from_hdu
 from pymetis.drl.wavecal import (SliceSolution, build_wavelength_map, linear_solution,
                                  solutions_to_table, solve_slice)
 
@@ -292,7 +292,7 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
                      f"Using the measured trace extent from the trace table")
             # return in a list because it will be input to common functions with IFU 
             # which need to be looping
-            return [extent]
+            return extent
 
     # TODO - change to LSS version
     def _collect_qc(self, output: list[dict]) -> cpl.core.PropertyList:
@@ -364,52 +364,43 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
         trace_table = self.inputset.trace_table.load_data(extension='SLIT')
         traces = traces_from_table(trace_table)
 
-        if not traces:
+        # TODO should probably just error here..
+        if len(traces) != 1:
             Msg.warning(self.__class__.__qualname__,
-                        f"{det}: the trace table holds no traces, so no "
+                        f"Expected one trace in trace table, found {len(traces)}, so no "
                         f"wavelength solution can be determined.")
             return {'HDU': self._wavelength_hdu(np.zeros((nrow, ncol)), det),
                     'solutions': [], 'lines': []}
 
         approximate = self._approximate_solution(det, ncol)
-        print("!!!!!!!!!!!!!!!!!!!!!!!!!!!")
-        print(approximate)
 
-        heights = self._slit_height(traces)
+        height = self._slit_height(traces)
 
-        slit_model_table =self.inputset.trace_table.load_data(extension='SLIT_MODEL')
-        slit_model = slit_model_from_table(slit_model_table)
+        slit_model = slit_model_from_hdu(self.inputset.trace_table)
 
-        solutions = [
-            solve_slice(image, trace,
-                        wavelengths=wavelengths,
-                        height=height,
-                        approximate=approximate,
-                        slit_model=slit_model,
-                        **solve_parameters)
-            for trace, height in zip(traces, heights)
-        ]
+        solution = solve_slice(image, traces[0],
+                            wavelengths=wavelengths,
+                            height=height,
+                            approximate=approximate,
+                            slit_model=slit_model,
+                            **solve_parameters)
 
-        fitted = sum(1 for s in solutions if not s.fallback)
-        if fitted == 0:
+        if not solution.fallback:
             Msg.warning(self.__class__.__qualname__,
-                        f"{det}: no slice yielded a wavelength solution from measured "
-                        f"lines; falling back to the approximate linear dispersion for "
-                        f"all {len(solutions)} slices")
+                        f"No slice yielded a wavelength solution from measured "
+                        f"lines; falling back to the approximate linear dispersion.")
         else:
             Msg.info(self.__class__.__qualname__,
-                     f"{det}: fitted {fitted} of {len(solutions)} slices from "
-                     f"measured lines")
+                     f"Fitted wavelength solution from measured lines.")
 
-        wavelength_map = build_wavelength_map((nrow, ncol), solutions, heights)
-
-        sol = solutions_to_table(solutions)
+        wavelength_map = build_wavelength_map((nrow, ncol), [solution], [height])
+        sol = solutions_to_table([solution])
 
         output = {
             'HDU': self._wavelength_hdu(wavelength_map, det),
-            'TABLE': solutions_to_table(sol),
-            'solutions': solutions,
-            'lines': [line for s in solutions for line in s.lines],
+            'TABLE': sol,
+            'solutions': [solution],
+            'lines': [line for line in solution.lines],
         }
         
         primary_header = cpl.core.PropertyList()
@@ -533,7 +524,7 @@ class MetisLmLssWave(Recipe):
             context=_name,
             description="Number of cross-dispersion positions at which each slice is "
                         "sampled. Limits the achievable spatial degree to one less",
-            default=3,
+            default=15,
             min=1,
             max=25,
         ),
