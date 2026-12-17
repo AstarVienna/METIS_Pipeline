@@ -45,6 +45,7 @@ from pymetis.drl.lines import Line, detect_lines
 from pymetis.drl.rectify import rectify_trace
 from pymetis.drl.trace import traces_from_table, traces_to_table
 from pymetis.drl.trace_model import Trace
+from pymetis.drl.slit_model import SlitModel
 from pymetis.drl.polyfit2d import polyfit2d, polyval2d_safe
 
 
@@ -221,6 +222,157 @@ def extract_offset_spectra(image: np.ndarray,
     return spectra, offsets
 
 
+def extract_offset_spectra_from_slit_model(image: np.ndarray,
+                                           trace: Trace,
+                                           slit_model: SlitModel,
+                                           *,
+                                           n_offsets: int = 5,
+                                           s_range: tuple[float, float] = (0.1, 0.9),
+                                           band_width: float | None = None,
+                                           reference_column: float | None = None,
+                                           ) -> tuple[np.ma.MaskedArray, np.ndarray]:
+    """
+    Extract several 1D spectra along the slit, in bands bounded by the slit model.
+
+    Like `extract_offset_spectra`, but instead of displacing the trace mid-line by a
+    fixed number of pixels, each band is bounded by two curves of constant slit
+    position from the slit model `y = f(x, s)`.
+
+    Parameters
+    ----------
+    image : np.ndarray
+        Detector image, `[nrow, ncol]`, in the same (transposed) orientation the slit
+        model was fitted in.
+    trace : Trace
+        The slit trace. Its mid-line is the zero point of the returned offsets, since
+        `fit_tilt_solution`, `extract_collapsed_spectrum` and `build_wavelength_map`
+        all measure cross-dispersion offset from it.
+    slit_model : SlitModel
+        `y = f(x, s)`, with s = 0 on the bottom edge and s = 1 on the top edge.
+    n_offsets : int
+        Number of bands. Must be at least 1; the tilt degree is limited to
+        `n_offsets - 1`.
+    s_range : tuple[float, float]
+        Slit positions spanned by the bands together. The default keeps to the inner
+        80 % of the slit, matching `extract_offset_spectra`, away from the edges where
+        the illumination falls off.
+    band_width : float, optional
+        Width of each band in units of s. Defaults to contiguous bands that tile
+        `s_range` exactly; smaller values leave gaps between them.
+    reference_column : float, optional
+        Column at which each band's offset from the mid-line is reported. Defaults to
+        the middle of the usable column range.
+
+    Returns
+    -------
+    tuple[np.ma.MaskedArray, np.ndarray]
+        Spectra of shape `(n_offsets, ncol)`, each the median over its band per column,
+        and the offset of each band centre from the trace mid-line at
+        `reference_column`, in pixels. Columns outside the trace's or the slit model's
+        column range, and columns where a band runs off the detector, are masked.
+    """
+    nrow, ncol = image.shape
+    image = np.ma.masked_invalid(image)
+
+    n_offsets = max(int(n_offsets), 1)
+    s_low, s_high = map(float, s_range)
+    if not s_high > s_low:
+        raise ValueError(f"s_range must be increasing, got {s_range}")
+
+    step = (s_high - s_low) / n_offsets
+    s_centres = s_low + (np.arange(n_offsets) + 0.5) * step
+    half_width = 0.5 * (step if band_width is None else float(band_width))
+
+    # The model is a polynomial in s fitted to the pinhole positions only; outside them
+    # it is extrapolated, which is worth knowing about if the bands go there
+    model_low, model_high = slit_model.s_range
+    if s_centres[0] - half_width < model_low or s_centres[-1] + half_width > model_high:
+        Msg.warning('extract_offset_spectra_from_slit_model',
+                    f"Bands span s = {s_centres[0] - half_width:.3f} to "
+                    f"{s_centres[-1] + half_width:.3f}, beyond the slit positions "
+                    f"{model_low:.3f} to {model_high:.3f} the slit model was fitted to; "
+                    f"the outer bands rely on extrapolating it")
+
+    start = max(int(trace.column_range[0]), int(slit_model.column_range[0]), 0)
+    end = min(int(trace.column_range[1]), int(slit_model.column_range[1]), ncol)
+    columns = np.arange(start, end)
+
+    spectra = np.ma.masked_all((n_offsets, ncol))
+    offsets = np.full(n_offsets, np.nan)
+    if columns.size == 0:
+        return spectra, offsets
+
+    if reference_column is None:
+        reference_column = 0.5 * (start + end - 1)
+    midline_reference = float(trace.y_at_x(reference_column))
+
+    for i, s in enumerate(s_centres):
+        offsets[i] = float(slit_model.y_at(reference_column, s)) - midline_reference
+
+        lower = slit_model.y_at(columns, s - half_width)
+        upper = slit_model.y_at(columns, s + half_width)
+        lower, upper = np.minimum(lower, upper), np.maximum(lower, upper)
+
+        # Pixel r covers [r - 0.5, r + 0.5): take every row whose centre lies inside
+        # the band. A band thinner than one pixel falls back on the nearest row.
+        first = np.ceil(lower - 0.5).astype(int)
+        last = np.floor(upper - 0.5).astype(int)
+        thin = last < first
+        nearest = np.round(0.5 * (lower + upper)).astype(int)
+        first[thin] = nearest[thin]
+        last[thin] = nearest[thin]
+
+        # Excluded rather than clipped, so a band running off the detector is reported
+        # as missing instead of silently truncated
+        valid = (first >= 0) & (last < nrow)
+        if not np.any(valid):
+            continue
+        columns_here, first, last = columns[valid], first[valid], last[valid]
+
+        # The band height varies along x, so gather a rectangular block as tall as the
+        # tallest column and mask the rows each column does not cover
+        depth = int(np.max(last - first)) + 1
+        rows = first[None, :] + np.arange(depth)[:, None]
+        outside = rows > last[None, :]
+        band = image[np.minimum(rows, nrow - 1), columns_here[None, :]]
+        band = np.ma.masked_where(outside | np.ma.getmaskarray(band), band)
+
+        spectra[i, columns_here] = np.ma.median(band, axis=0)
+
+        # DEBUG: show where each band is extracted from. Remove once done.
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(14, 5))
+    data = np.ma.filled(image.astype(float), np.nan)
+    vmin, vmax = np.nanpercentile(data, [5, 99.5])
+    ax.imshow(data, origin='lower', aspect='auto', cmap='gray', vmin=vmin, vmax=vmax)
+
+    ax.plot(columns, trace.y_at_x(columns), color='red', lw=1, ls='--', label='trace mid-line')
+    colours = plt.cm.viridis(np.linspace(0, 1, len(s_centres)))
+    for s, offset, colour in zip(s_centres, offsets, colours):
+        lower = slit_model.y_at(columns, s - half_width)
+        upper = slit_model.y_at(columns, s + half_width)
+        ax.fill_between(columns, lower, upper, color=colour, alpha=0.3,
+                        label=f"s = {s:.2f} ({offset:+.1f} px)")
+        ax.plot(columns, lower, color=colour, lw=0.7)
+        ax.plot(columns, upper, color=colour, lw=0.7)
+
+    # Zoom in on the slit rather than showing the whole detector
+    y_low = slit_model.y_at(columns, s_centres[0] - half_width)
+    y_high = slit_model.y_at(columns, s_centres[-1] + half_width)
+    pad = 0.5 * (np.max(y_high) - np.min(y_low))
+    ax.set_ylim(np.min(y_low) - pad, np.max(y_high) + pad)
+
+    ax.set_xlabel('x: column [px]')
+    ax.set_ylabel('y: row [px]')
+    ax.set_title(f"slice {trace.m}: extraction bands from the slit model")
+    ax.legend(fontsize=8, loc='upper right')
+    plt.tight_layout()
+    plt.show()
+
+    return spectra, offsets
+
+
 def extract_collapsed_spectrum(image: np.ndarray,
                                trace: Trace,
                                *,
@@ -259,6 +411,7 @@ def extract_collapsed_spectrum(image: np.ndarray,
         the correction had nothing valid to interpolate from.
     """
     ncol = image.shape[1]
+
     int_height = max(int(round(height)), 1)
     # `rectify_trace`'s strip is only as wide as `trace.column_range` and is indexed
     # from its start, not from the detector's column 0 -- the tilt model and the
@@ -285,6 +438,7 @@ def extract_collapsed_spectrum(image: np.ndarray,
     collapsed = np.ma.median(np.ma.masked_invalid(strip), axis=0)
     spectrum = np.ma.masked_all(ncol)
     spectrum[start:end] = collapsed
+
     return spectrum
 
 
@@ -350,6 +504,7 @@ def assign_wavelengths(groups: list[list[Line]],
         The number of groups that were assigned a wavelength.
     """
     if not groups or not wavelengths:
+        print("!!!!!!!!!!!!!!!!!!!!!! in here aaa")
         return 0
 
     positions = np.array([np.mean([m.position for m in g]) for g in groups])
@@ -364,7 +519,8 @@ def assign_wavelengths(groups: list[list[Line]],
     Msg.info('assign_wavelengths',
                 f"Expected wavelengths: {expected}")
 
-    if approximate is not None:
+    if approximate is not None:    
+        print("!!!!!!!!!!!!!!!!!!!!!! in here")
         predicted = polyval2d_safe(positions, np.zeros_like(positions), approximate)
 
         if tolerance is not None and expected.size > 1:
@@ -407,6 +563,23 @@ def assign_wavelengths(groups: list[list[Line]],
         # Deliberately no fall-through to positional matching. The model is better
         # information than the ordering, so if it rejects every candidate then the
         # detections are not the expected lines and must not be relabelled as such.
+
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(10, 3))
+        for w in expected:
+            ax.axvline(w, color="tab:blue", lw=1)
+            if tolerance is not None:
+                ax.axvspan(w - tolerance, w + tolerance, color="tab:blue", alpha=0.15)
+        ok = [i in used_groups for i in range(len(groups))]
+        ax.scatter(predicted, np.zeros_like(predicted), c=np.where(ok, "green", "red"), zorder=3)
+        for p, lam in zip(positions, predicted):
+            ax.annotate(f"{p:.0f}", (lam, 0), xytext=(0, 6), textcoords="offset points",
+                        ha="center", fontsize=7)
+        ax.set_yticks([])
+        ax.set_xlabel("wavelength")
+        ax.set_title(f"{assigned} of {len(groups)} lines identified")
+        plt.show()
+
         return assigned
 
     if len(groups) == len(expected):
@@ -551,6 +724,93 @@ def fit_wavelength_solution(lines: list[Line],
 
     return coefficients, rms, degree_used
 
+def plot_slice_spectra(image: np.ndarray,
+                       trace: Trace,
+                       *,
+                       height: float,
+                       spectra: np.ndarray,
+                       offsets: np.ndarray,
+                       collapsed: np.ma.MaskedArray,
+                       lines: list[Line],
+                       detect_options: dict,
+                       filename: str | None = None) -> None:
+    """
+    Debug plot of what `solve_slice` sees: the image around the slice, the offset
+    spectra, and the collapsed spectrum as `detect_lines` prepares it, with both detection
+    thresholds and the lines that passed.
+
+    Saved to `filename` if given, otherwise shown with `plt.show()`.
+    """
+    import matplotlib.pyplot as plt
+    from pymetis.drl.lines import prepare_spectrum, _detection_threshold
+
+    label = f"slice {trace.m if trace.m is not None else 0}"
+    smoothing = float(detect_options.get('smoothing', 1.0))
+    cutoff = float(detect_options.get('cutoff', 0.1))
+    min_snr = float(detect_options.get('min_snr', 5.0))
+    edge_margin = int(detect_options.get('edge_margin', 10))
+
+    fig, axes = plt.subplots(3, 1, figsize=(14, 11), gridspec_kw={'height_ratios': [1.2, 1, 1.2]})
+
+    # 1. The image around the slice, with the mid-line and the extraction band
+    ax = axes[0]
+    nrow, ncol = image.shape
+    x = np.arange(ncol)
+    y_mid = trace.y_at_x(x)
+    lo = max(int(np.nanmin(y_mid) - 1.5 * height), 0)
+    hi = min(int(np.nanmax(y_mid) + 1.5 * height), nrow)
+    cut = image[lo:hi]
+    vmin, vmax = np.nanpercentile(cut, [5, 99.5])
+    ax.imshow(cut, origin='lower', aspect='auto', cmap='gray', vmin=vmin, vmax=vmax,
+              extent=(-0.5, ncol - 0.5, lo - 0.5, hi - 0.5))
+    ax.plot(x, y_mid, color='red', lw=1, label='trace mid-line')
+    ax.plot(x, y_mid - height / 2, color='orange', lw=0.8, ls='--', label='extraction band')
+    ax.plot(x, y_mid + height / 2, color='orange', lw=0.8, ls='--')
+    ax.set_title(f"{label}: image around the slice (height {height:.1f} px)", fontsize=10)
+    ax.set_ylabel('y [px]')
+    ax.legend(loc='upper right', fontsize=8)
+
+    # 2. The offset spectra, as extracted
+    ax = axes[1]
+    for spectrum, offset in zip(spectra, offsets):
+        n_valid = int(np.ma.count(spectrum)) if np.ma.isMaskedArray(spectrum) else spectrum.size
+        ax.plot(np.ma.filled(np.ma.asarray(spectrum, dtype=float), np.nan), lw=0.8,
+                label=f"offset {offset:+.1f} px ({n_valid} valid px)")
+    ax.set_title(f"{label}: offset spectra (used for the tilt)", fontsize=10)
+    ax.set_ylabel('counts')
+    ax.legend(fontsize=7, ncol=3)
+
+    # 3. The collapsed spectrum as detect_lines sees it, with its thresholds
+    ax = axes[2]
+    n_valid = int(np.ma.count(collapsed)) if np.ma.isMaskedArray(collapsed) else collapsed.size
+    if n_valid == 0:
+        ax.text(0.5, 0.5, "collapsed spectrum is fully masked: detect_lines was not run",
+                transform=ax.transAxes, ha='center', color='red')
+    else:
+        prepared, noise = prepare_spectrum(collapsed, smoothing)
+        ax.plot(prepared, color='k', lw=0.8,
+                label=f"background-subtracted, smoothed ({smoothing:g} px)")
+        cut_level = _detection_threshold(prepared, cutoff)
+        if cut_level is not None:
+            ax.axhline(cut_level, color='tab:blue', ls='--', lw=1,
+                       label=f"cutoff {cutoff:g} -> {cut_level:.3g}")
+        if min_snr > 0:
+            ax.axhline(min_snr * noise, color='tab:orange', ls='--', lw=1,
+                       label=f"min_snr {min_snr:g} x noise {noise:.3g} = {min_snr * noise:.3g}")
+        ax.axvspan(0, edge_margin, color='0.85')
+        ax.axvspan(prepared.size - 1 - edge_margin, prepared.size, color='0.85')
+        for line in lines:
+            ax.axvline(line.position, color='green', lw=1, alpha=0.7)
+        ax.set_title(f"{label}: collapsed spectrum, {len(lines)} lines detected (green); "
+                     f"a peak must clear both dashed lines", fontsize=10)
+    ax.set_xlabel('x: column [px]')
+    ax.set_ylabel('counts above background')
+    ax.legend(fontsize=8, loc='upper right')
+
+    plt.tight_layout()
+
+    plt.show()
+
 
 def solve_slice(image: np.ndarray,
                 trace: Trace,
@@ -562,6 +822,7 @@ def solve_slice(image: np.ndarray,
                 approximate: np.ndarray | None = None,
                 match_tolerance: float | None = None,
                 group_tolerance: float = 3.0,
+                slit_model: SlitModel = None,
                 **detect_options) -> SliceSolution:
     """
     Determine the wavelength solution for one spatial slice.
@@ -602,9 +863,16 @@ def solve_slice(image: np.ndarray,
     -------
     SliceSolution
     """
+
     # Pass 1: tilt, from every detection at every offset (identified or not)
-    spectra, offsets = extract_offset_spectra(image, trace, height=height,
-                                              n_offsets=n_offsets)
+    if slit_model is not None:
+        spectra, offsets = extract_offset_spectra_from_slit_model(
+                                image, trace, slit_model,
+                                n_offsets=n_offsets,
+                                )
+    else:
+        spectra, offsets = extract_offset_spectra(image, trace, height=height,
+                                                n_offsets=n_offsets)
 
     Msg.info('solve_slice',
              f"Extracted {spectra.shape[0]} offset spectra for slice {trace.m if trace.m is not None else 0}")
@@ -626,6 +894,9 @@ def solve_slice(image: np.ndarray,
     lines = ([] if collapsed.count() == 0
             else detect_lines(collapsed, offset=0.0, **detect_options))
 
+    plot_slice_spectra(image, trace, height=height, spectra=spectra, offsets=offsets,
+                        collapsed=collapsed, lines=lines, detect_options=detect_options)
+    
     groups = [[line] for line in lines]
     assign_wavelengths(groups, wavelengths,
                        approximate=approximate, tolerance=match_tolerance)

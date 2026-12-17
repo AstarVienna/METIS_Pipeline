@@ -29,7 +29,7 @@ Original authors: Nikolai Piskunov, Thomas Marquart, Ansgar Wehrhahn (GPLv3).
 from dataclasses import dataclass
 
 import numpy as np
-
+import cpl
 
 @dataclass
 class Trace:
@@ -103,6 +103,14 @@ class Trace:
         """Whether measured edge polynomials are available for this trace."""
         return self.bottom is not None and self.top is not None
 
+    @property
+    def as_cpl_polynomial(self) -> cpl.core.Polynomial:
+        """ The mid-line of `t` as a 1D CPL polynomial (`Trace.pos` is in np.polyval order). """
+        poly = cpl.core.Polynomial(1)
+        for power, value in enumerate(reversed(self.pos)):
+            poly.set_coeff([power], float(value))
+        return poly
+
     def bottom_at_x(self, x: np.ndarray | float) -> np.ndarray | None:
         """
         Evaluate the lower edge of the trace at the given dispersion coordinates.
@@ -168,3 +176,4 @@ class Trace:
 
         # slit[k] holds the coefficients of c_k as a polynomial in x
         return np.array([np.polyval(c, x) for c in self.slit])
+
