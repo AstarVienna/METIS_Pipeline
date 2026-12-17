@@ -29,7 +29,24 @@ import cpl
 from cpl.core import Msg
 import numpy as np
 
+from pymetis.engine.core.functions.property import make_cpl_property
+from pymetis.engine.dataitems import Hdu
+
 from pymetis.drl.trace_model import Trace
+
+# `SlitModel`properties that are not coefficients, and need to be saved so the object can be recreated
+_SLIT_MODEL_KEYWORDS = {
+    'degree_x':     ('ESO DRS SLITMOD DEGX',    'Degree of the slit model in x'),
+    'degree_s':     ('ESO DRS SLITMOD DEGS',    'Degree of the slit model in s'),
+    'column_start': ('ESO DRS SLITMOD XSTART',  'First valid column (inclusive)'),
+    'column_end':   ('ESO DRS SLITMOD XEND',    'Last valid column (exclusive)'),
+    's_min':        ('ESO DRS SLITMOD SMIN',    'Smallest slit position fitted'),
+    's_max':        ('ESO DRS SLITMOD SMAX',    'Largest slit position fitted'),
+    'n_points':     ('ESO DRS SLITMOD NPOINTS', 'Number of points in the fit'),
+    'rms':          ('ESO DRS SLITMOD RMS',     '[pix] RMS of the fit'),
+    'redchisq':     ('ESO DRS SLITMOD REDCHISQ', 'Reduced chi-squared of the fit'),
+}
+
 
 @dataclass
 class SlitModel:
@@ -260,3 +277,99 @@ def slit_model_from_table(table: cpl.core.Table,
     return SlitModel(polynomial=polynomial,
                      degree_x=max(powers_x), degree_s=max(powers_s),
                      column_range=tuple(column_range), s_range=tuple(s_range))
+
+
+def slit_model_to_hdu(model: SlitModel, name: str = 'SLIT_MODEL') -> Hdu:
+    """
+    The slit model as a table extension, from which `slit_model_from_hdu` rebuilds an
+    identical `SlitModel`.
+
+    The table has one row per coefficient, y = sum COEFF * x^POWER_X * s^POWER_S, for
+    every term up to (degree_x, degree_s), zeros included, so the polynomial stays
+    readable outside CPL. Everything else about the model goes in the extension header.
+
+    `rms` and `redchisq` are left out of the header when they are NaN, because FITS
+    headers cannot hold NaN; `slit_model_from_hdu` reads a missing value back as NaN.
+    """
+    terms = [(i, j) for i in range(model.degree_x + 1) for j in range(model.degree_s + 1)]
+    table = cpl.core.Table.empty(len(terms))
+    table.new_column('POWER_X', cpl.core.Type.INT)
+    table.new_column('POWER_S', cpl.core.Type.INT)
+    table.new_column('COEFF', cpl.core.Type.DOUBLE)
+    for row, (i, j) in enumerate(terms):
+        table['POWER_X', row] = i
+        table['POWER_S', row] = j
+        table['COEFF', row] = float(model.polynomial.get_coeff([i, j]))
+
+    # Plain Python types: `make_cpl_property` cannot convert numpy scalars
+    values = {
+        'degree_x': int(model.degree_x),
+        'degree_s': int(model.degree_s),
+        'column_start': int(model.column_range[0]),
+        'column_end': int(model.column_range[1]),
+        's_min': float(model.s_range[0]),
+        's_max': float(model.s_range[1]),
+        'n_points': int(model.n_points),
+        'rms': float(model.rms),
+        'redchisq': float(model.redchisq),
+    }
+
+    header = cpl.core.PropertyList()
+    for field, value in values.items():
+        if isinstance(value, float) and not math.isfinite(value):
+            continue
+        keyword, comment = _SLIT_MODEL_KEYWORDS[field]
+        prop = make_cpl_property(keyword, value)
+        prop.comment = comment
+        header.append(prop)
+
+    return Hdu(header, table, name=name)
+
+
+def slit_model_from_hdu(trace_input, extension: str = 'SLIT_MODEL') -> SlitModel:
+    """
+    Rebuild the `SlitModel` written by `slit_model_to_hdu` from a loaded input.
+
+    Parameters
+    ----------
+    trace_input : SinglePipelineInput
+        The input holding the trace table product, e.g. `self.inputset.trace_table`.
+    extension : str
+        EXTNAME of the slit model extension.
+
+    Raises
+    ------
+    KeyError
+        If a required keyword (anything but RMS and REDCHISQ) is missing.
+    """
+    # `load_data` also calls `load_structure`, which reads every extension's header
+    # into `trace_input.item`, so the header is available right after it
+    table = trace_input.load_data(extension=extension)
+    header = trace_input.item[extension].header
+
+    def read(field: str, default=None):
+        keyword = _SLIT_MODEL_KEYWORDS[field][0]
+        if keyword in header:
+            return header[keyword].value
+        if default is not None:
+            return default
+        raise KeyError(f"{extension} header has no {keyword}")
+
+    powers_x = np.asarray(table.column_array('POWER_X')[0], dtype=int).ravel()
+    powers_s = np.asarray(table.column_array('POWER_S')[0], dtype=int).ravel()
+    coefficients = np.asarray(table.column_array('COEFF')[0], dtype=float).ravel()
+
+    polynomial = cpl.core.Polynomial(2)
+    for i, j, value in zip(powers_x, powers_s, coefficients):
+        polynomial.set_coeff([int(i), int(j)], float(value))
+
+    return SlitModel(
+        polynomial=polynomial,
+        degree_x=int(read('degree_x')),
+        degree_s=int(read('degree_s')),
+        column_range=(int(read('column_start')), int(read('column_end'))),
+        s_range=(float(read('s_min')), float(read('s_max'))),
+        n_points=int(read('n_points')),
+        rms=float(read('rms', float('nan'))),
+        redchisq=float(read('redchisq', float('nan'))),
+    )
