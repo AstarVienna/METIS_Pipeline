@@ -24,6 +24,12 @@ class MetisRawdispReport(MetisReportMixin, MasterRawdispReport):
             #
             "IFU_WAVE_RAW": "wavecal_ifu",
             "IFU_DISTORTION_RAW": "distortion_ifu",
+            "IFU_STD_RAW": "std_ifu",
+            #
+            "LM_DISTORTION_RAW": "distortion_img",
+            "LM_IMAGE_STD_RAW": "std_img",
+            "N_DISTORTION_RAW": "distortion_img",
+            "N_IMAGE_STD_RAW": "std_img",
             #
             "IFU_RSRF_RAW": "flat_ifu",
             "LM_FLAT_TWILIGHT_RAW": "flat",
@@ -49,7 +55,8 @@ class MetisRawdispReport(MetisReportMixin, MasterRawdispReport):
                     file_lists.append({"filename": filename})
                     added[catg] = self.tasks[catg]
                     self.sof_tag.append(catg)
-                    if catg in ["DARK_IFU_RAW", "IFU_RSRF_RAW", "DETLIN_IFU_RAW", "IFU_WAVE_RAW", "IFU_DISTORTION_RAW"]:
+                    # ["DARK_IFU_RAW", "IFU_RSRF_RAW", "DETLIN_IFU_RAW", "IFU_WAVE_RAW", "IFU_DISTORTION_RAW", "IFU_STD_RAW"]
+                    if "IFU" in catg:
                         self.ifu = True
         return file_lists
 

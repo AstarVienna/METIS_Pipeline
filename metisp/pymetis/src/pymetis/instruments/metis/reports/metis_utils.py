@@ -88,8 +88,22 @@ class MetisSetupInfo(object):
         metadata = met_dit(hdul)
         return metadata
 
-
     @staticmethod
     def wavecal_ifu(hdul):
         metadata = met_dit(hdul)
+        return metadata
+
+    @staticmethod
+    def distortion_img(hdul):
+        metadata = met_img_dit(hdul)
+        return metadata
+
+    @staticmethod
+    def std_ifu(hdul):
+        metadata = met_dit(hdul)
+        return metadata
+
+    @staticmethod
+    def std_img(hdul):
+        metadata = met_img_dit(hdul)
         return metadata

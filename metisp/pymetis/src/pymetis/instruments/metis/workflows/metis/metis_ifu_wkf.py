@@ -100,6 +100,7 @@ ifu_rsrf_task = (task("metis_ifu_rsrf")
 
 ifu_std_reduce_task = (task("metis_ifu_std_reduce")
             .with_recipe("metis_ifu_reduce")
+            .with_report("metis_rawdisp", ReportInput.RECIPE_INPUTS)
             .with_main_input(ifu_std_raw)
             .with_associated_input(badpix_map_ifu, min_ret=0)
             .with_associated_input(ifu_lingain_task, [linearity_ifu_class, gain_map_ifu_class])
