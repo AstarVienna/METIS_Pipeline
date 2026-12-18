@@ -385,7 +385,7 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
                             slit_model=slit_model,
                             **solve_parameters)
 
-        if not solution.fallback:
+        if solution.fallback:
             Msg.warning(self.__class__.__qualname__,
                         f"No slice yielded a wavelength solution from measured "
                         f"lines; falling back to the approximate linear dispersion.")
@@ -412,7 +412,7 @@ class MetisLmLssWaveImpl(BandLmMixin, Detector2rgMixin, DarkImageProcessor, Meti
         lm_lss_dist_sol_hdr = create_dummy_header()        
 
         return {
-            # TODO - no apparent IFU equivalent
+            # TODO - This is saved already in LSSWaveGuess, should I separate them out?
             self.ProductSet.LssCurve(
                 copy.deepcopy(primary_header),
                 Hdu(lm_lss_curve_header, table, name='TABLE')
