@@ -247,6 +247,8 @@ The following two tables provide an overview of the matched FITS keywords. Table
 
 FITS keyword aliases
 
+(tab:fitsmatchedkeywordssummary)=
+
 ```{matched-keywords}
 
 ```

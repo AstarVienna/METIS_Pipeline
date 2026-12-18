@@ -1914,16 +1914,15 @@ The information is given in tabular form as prescribed by ESO, see example Table
 
   - Template name: the name of the template used to take the data.
 
+(tab:qchealthmonitoringexample)=
+
 QC name
 
 :   Example
 
-label
-
-:   qchealthmonitoringexample
-
 (qchealth:qc_ncpa_peak2val)=
 (qc:qc_ncpa_peak2val)=
+(tab:qcncpapeak2val)=
 ### QC NCPA PEAK2VAL
 
 Name
@@ -1994,12 +1993,10 @@ date
 
 :   2024/02/07
 
-label
-
-:   qcncpapeak2val
-
 (qchealth:qc_dark_median)=
+(tab:qcdarkmedian)=
 ### QC DARK MEDIAN
+
 Name
 
 :   Median level of the dark frame
@@ -2076,12 +2073,10 @@ date
 
 :   2024/04/19
 
-label
-
-:   qcdarkmedian
-
 (qchealth:qc_lin_gain_mean)=
+(tab:qclingainmean)=
 ### QC LIN GAIN MEAN
+
 Name
 
 :   Mean value of the gain
@@ -2158,12 +2153,10 @@ date
 
 :   2024/04/19
 
-label
-
-:   qclingainmean
-
 (qchealth:qc_lm_mtflat_median)=
+(tab:qclmmtflatmedian)=
 ### QC LM MTFLAT MEDIAN
+
 Name
 
 :   Median level of the master twilight flat
@@ -2240,12 +2233,10 @@ date
 
 :   2024/04/19
 
-label
-
-:   qclmmtflatmedian
-
 (qchealth:qc_lm_mlflat_median)=
+(tab:qclmmlflatmedian)=
 ### QC LM MLFLAT MEDIAN
+
 Name
 
 :   Median level of the master lamp flat
@@ -2322,12 +2313,10 @@ date
 
 :   2024/04/19
 
-label
-
-:   qclmmlflatmedian
-
 (qchealth:qc_n_mtflat_median)=
+(tab:qcnmtflatmedian)=
 ### QC N MTFLAT MEDIAN
+
 Name
 
 :   Median level of the master twilight flat
@@ -2404,12 +2393,10 @@ date
 
 :   2024/04/19
 
-label
-
-:   qcnmtflatmedian
-
 (qchealth:qc_n_mlflat_median)=
+(tab:qcnmlflatmedian)=
 ### QC N MLFLAT MEDIAN
+
 Name
 
 :   Median level of the master lamp flat
@@ -2481,7 +2468,3 @@ components
 date
 
 :   2024/04/19
-
-label
-
-:   qcnmlflatmedian

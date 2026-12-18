@@ -4,6 +4,8 @@ The below lists of keys make up the interface to the {ac}`ICS`, in compliance wi
 
 (sec:dprkeywords)=
 ## DPR keywords
+(tab:dpr_keywords)=
+
 ```{dpr-table}
 
 ```
