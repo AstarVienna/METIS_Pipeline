@@ -1,3 +1,64 @@
+0.4.2
+2026-12-15
+---
+Workflows:
+- Workflows moved into the pymetis package
+- Updated with linearity/gain correction: metis_lm_img, metis_n_img, metis_lm_lss, metis_n_lss, metis_ifu
+Recipes:
+- New:
+  - metis_lm_img_flat_lamp
+  - metis_lm_img_flat_twilight
+- Updated with linearity and gain correction:
+  - metis_det_dark
+  - metis_lm_img_basic_reduce
+  - metis_lm_img_background (source detection and background subtraction implemented)
+  - Flatfield implementation class
+DRL functions:
+- Saturation/flux limiting (limit_flux)
+- Non-linearity correction (correct_nonlinearity)
+- Gain correction (correct_gain)
+Framework:
+- Recipe specialization made non-mutating: each run gets its own copy of parameters, ProductSet and QC
+- Tag conflicts between recipe declaration and input data now raise an explicit error
+- QC parameters and data items accessed through centralised catalogue modules
+- Unknown recipe parameters now raise errors instead of warnings
+- CMake build infrastructure removed
+Simulated data:
+- New data to match flat workflow split
+- Updated data to avoid saturation / improve SNR
+CI updated:
+- Consolidated into a single ci.yaml with structured JSON status reporting between steps
+- EDPS tests now run in isolated working directories per run
+- Updated to Node.js v24 and actions/checkout@v7
+
+0.4.1
+2026-08-21
+---
+- All ten EDPS workflows now run to completion end to end
+- Functional recipes verified against known truth: metis_det_lingain, metis_det_dark, metis_ifu_distortion, metis_ifu_wavecal, metis_ifu_rsrf
+- IFU calibration cascade (lingain -> dark -> distortion -> wavecal -> rsrf) complete
+- HCI recipe registration fixed; metis_img_adi_cgrph now runs
+- Worked-example notebooks added for four recipes
+- ScopeSim spectral-trace performance work: 4.6x faster IFU frames
+- Requires pycpl 1.0.4.post2 or newer
+
+0.4.0
+2026-05-15
+---
+- Separation of instrument / engine in pipeline framework
+- Updates to framework to allow loading and saving of ImageLists (i.e. cubes)
+Functional recipes updated:
+- metis_det_lingain
+- metis_det_dark
+- metis_lm_flat (prototype)
+Workflows updated:
+- Linearity and gain
+- metis_lm_img, metis_n_img, metis_ifu
+Simulated Test Data:
+- LM, N and IFU data for linearity and gain
+- pip installable METIS_Simulations
+- various AIT template implementations
+
 0.3
 ---
 Added Quality Control Framework 
